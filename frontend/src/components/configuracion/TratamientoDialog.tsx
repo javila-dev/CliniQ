@@ -19,6 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { cn } from '@/lib/utils'
 import type { CreateTratamientoCatalogoRequest, Procedimiento, TratamientoCatalogo } from '@/types/clinicas'
 import { PreciosPorSedeEditor, preciosSedeAForm, preciosSedeAPayload, type PreciosSedeForm } from './PreciosPorSedeEditor'
+import { DuracionVendidosPanel } from './DuracionVendidosPanel'
 
 // ─── Modelo del formulario ────────────────────────────────────
 // Cada fila es una sesión (internamente un TipoSesion): una descripción propia, cuántas veces
@@ -261,7 +262,12 @@ function FilaDeSesion({
       />
 
       {fila.procs.length > 0 ? (
-        <span className="pt-1.5 text-xs tabular-nums whitespace-nowrap text-muted-foreground">{formatoDuracion(duracionDeFila(fila))}</span>
+        <span
+          className="pt-1.5 text-xs tabular-nums whitespace-nowrap text-muted-foreground cursor-help underline decoration-dotted underline-offset-2"
+          title={`Suma de sus procedimientos (${fila.procs.map((p) => `${p.nombre} ${p.duracion_min} min`).join(' + ')}). Se cambia en la duración de cada procedimiento.`}
+        >
+          {formatoDuracion(duracionDeFila(fila))}
+        </span>
       ) : (
         <div className="relative">
           <Input
@@ -499,6 +505,7 @@ export function TratamientoDialog({ open, onOpenChange, tratamiento, duplicar = 
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ['tratamientos'] })
       qc.invalidateQueries({ queryKey: ['tratamientos-activos'] })
+      qc.invalidateQueries({ queryKey: ['duracion-vendidos'] })
       qc.invalidateQueries({ queryKey: ['setup-checklist'] })
       try { window.localStorage.removeItem(claveBorrador) } catch { /* nada que limpiar */ }
       toast.success(esEdicion ? 'Tratamiento guardado' : 'Tratamiento creado')
@@ -580,10 +587,12 @@ export function TratamientoDialog({ open, onOpenChange, tratamiento, duplicar = 
                 <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
                 <span>
                   {vendidos === 1 ? '1 paciente ya tiene' : `${vendidos} pacientes ya tienen`} este tratamiento y
-                  conserva{vendidos === 1 ? '' : 'n'} lo que compr{vendidos === 1 ? 'ó' : 'aron'}. Los cambios aplican solo a las próximas ventas.
+                  conserva{vendidos === 1 ? '' : 'n'} las sesiones y el precio que compr{vendidos === 1 ? 'ó' : 'aron'}. Los
+                  cambios de duración sí les llegan a las sesiones que les quedan; las citas ya agendadas se ponen al día aquí.
                 </span>
               </div>
             )}
+            {esEdicion && vendidos > 0 && <DuracionVendidosPanel tratamientoId={tratamiento!.id} />}
 
             {/* Datos del tratamiento */}
             <div className="grid gap-3 sm:grid-cols-2">
@@ -636,6 +645,7 @@ export function TratamientoDialog({ open, onOpenChange, tratamiento, duplicar = 
                 <Label>Sesiones</Label>
                 <p className="text-xs text-muted-foreground">
                   Cada sesión puede llevar procedimientos; de ellos salen la duración y los consentimientos que firmará el paciente.
+                  Con procedimientos, la sesión dura la suma de ellos y se cambia en cada procedimiento; sin procedimientos, dura lo que escribas aquí.
                 </p>
               </div>
               <div className="rounded-lg border divide-y">

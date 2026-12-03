@@ -956,7 +956,6 @@ class CitaViewSet(ModelViewSet):
         `duracion_min` (consulta libre, sin procedimientos)."""
         from apps.agenda import recursos
         from apps.cotizaciones.models import ItemCotizacion
-        from django.db.models import Max
 
         servicio_id = request.query_params.get("servicio_id")
         item_cotizacion_id = request.query_params.get("item_cotizacion_id")
@@ -1024,20 +1023,10 @@ class CitaViewSet(ModelViewSet):
                 if sesion is not None:
                     duracion_min = duracion_de_sesion(sesion)[0] or None
             if item.tratamiento_id and not duracion_min:
-                from django.db.models import Sum
-                tipos_qs = item.tratamiento.tipos_sesion.filter(es_compromiso=True, activo=True)
-                resultado = tipos_qs.aggregate(max_duracion=Max("duracion_min"))
-                duracion_min = resultado["max_duracion"] or 0
-                logger.debug("[slots_disponibles] duracion_min desde tipos_sesion.duracion_min: %s", duracion_min)
-                if not duracion_min:
-                    # Tipos con duracion_min=0: sumar duraciones de sus procedimientos
-                    resultado_proc = (
-                        tipos_qs
-                        .annotate(duracion_procedimientos=Sum("procedimientos__procedimiento__duracion_min"))
-                        .aggregate(max_duracion_proc=Max("duracion_procedimientos"))
-                    )
-                    duracion_min = resultado_proc["max_duracion_proc"] or 0
-                    logger.debug("[slots_disponibles] duracion_min desde procedimientos del tipo_sesion: %s", duracion_min)
+                from apps.clinicas.duraciones import duracion_de_tratamiento
+
+                duracion_min = duracion_de_tratamiento(item.tratamiento)
+                logger.debug("[slots_disponibles] duracion_min de la sesion mas larga del tratamiento: %s", duracion_min)
             if not duracion_min and item.procedimiento_efectivo_id:
                 duracion_min = item.procedimiento_efectivo.duracion_min
                 logger.debug("[slots_disponibles] duracion_min desde el procedimiento del item: %s", duracion_min)

@@ -338,6 +338,54 @@ export interface TratamientoCatalogo {
   updated_at: string
 }
 
+/** Duración de una sesión de tratamiento y de dónde sale (backend: clinicas/duraciones.py). */
+export interface OrigenDuracion {
+  minutos: number
+  /** procedimientos: suma de los de la sesión · sesion: escrita a mano en la sesión · procedimiento: la de un procedimiento suelto. */
+  fuente: 'procedimientos' | 'sesion' | 'procedimiento'
+  procedimientos: { id: string; nombre: string; minutos: number }[]
+  sesion_nombre: string
+  tratamiento_id: string | null
+  tratamiento_nombre: string | null
+  /** El paquete sigue en una sesión que el tratamiento ya no tiene (se recreó al editarlo). */
+  version_anterior: boolean
+  /** Con version_anterior: lo que dura hoy la sesión equivalente (null si no hay una). */
+  minutos_vigentes: number | null
+}
+
+export interface CitaDuracionVendida {
+  id: string
+  paciente: string
+  fecha_inicio: string
+  profesional: string
+  sede: string
+  minutos_antes: number
+  minutos_hoy: number
+}
+
+/** GET /clinicas/tratamientos/{id}/duracion-vendidos/ */
+export interface RevisionDuracionVendidos {
+  bloques: {
+    sesion: string
+    minutos_antes: number
+    sesion_hoy: string | null
+    minutos_hoy: number | null
+    paquetes: number
+    sesiones_pendientes: number
+  }[]
+  citas: CitaDuracionVendida[]
+  hay_cambios: boolean
+}
+
+/** POST /clinicas/tratamientos/{id}/duracion-vendidos/ */
+export interface ResultadoDuracionVendidos {
+  paquetes_actualizados: number
+  sesiones_actualizadas: number
+  sesiones_sin_equivalente: string[]
+  citas_ajustadas: CitaDuracionVendida[]
+  citas_no_ajustadas: (CitaDuracionVendida & { motivo: string })[]
+}
+
 export interface TipoSesionProcedimientoInput {
   id?: string          // UUID del TipoSesionProcedimiento — solo al editar uno existente
   procedimiento: string  // UUID del procedimiento

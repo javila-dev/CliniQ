@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 
 from django.db import transaction
-from django.db.models import Q, Sum, prefetch_related_objects
+from django.db.models import Q, prefetch_related_objects
 from django.utils import timezone
 from rest_framework.exceptions import ValidationError
 
@@ -76,16 +76,9 @@ def tipo_sesion_por_defecto(tratamiento):
     """El tipo de sesión con el que se calcula la duración de una cita de
     tratamiento sin sesión elegida (`_resolver_duracion`): el de compromiso más
     largo. Así horario y salas/equipos salen del mismo tipo."""
-    tipos = tratamiento.tipos_sesion.filter(es_compromiso=True, activo=True)
-    tipo = tipos.filter(duracion_min__gt=0).order_by("-duracion_min", "orden").first()
-    if tipo is not None:
-        return tipo
-    return (
-        tipos.annotate(total=Sum("procedimientos__procedimiento__duracion_min"))
-        .filter(total__gt=0)
-        .order_by("-total", "orden")
-        .first()
-    )
+    from apps.clinicas.duraciones import bloque_mas_largo
+
+    return bloque_mas_largo(tratamiento)
 
 
 def _procedimientos_del_tipo(tipo_sesion):

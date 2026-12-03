@@ -981,6 +981,7 @@ class CotizacionViewSet(ModelViewSet):
 
     @action(detail=True, methods=["get"], url_path="sesiones")
     def sesiones(self, request, pk=None):
+        from apps.clinicas.duraciones import duracion_de_bloque
         from apps.clinicas.models import TipoSesion
 
         cotizacion = self.get_object()
@@ -993,7 +994,8 @@ class CotizacionViewSet(ModelViewSet):
             ),
             Prefetch(
                 "tratamiento__tipos_sesion",
-                queryset=TipoSesion.objects.filter(es_compromiso=True, activo=True).order_by("orden"),
+                queryset=TipoSesion.objects.filter(es_compromiso=True, activo=True)
+                .prefetch_related("procedimientos__procedimiento").order_by("orden"),
                 to_attr="tipos_sesion_compromiso",
             ),
         ).filter(activo=True)
@@ -1032,11 +1034,11 @@ class CotizacionViewSet(ModelViewSet):
                 # Mismo total que usa la agenda. Una vez aceptada la cotización sale de lo que se
                 # vendió, no del catálogo vigente: editar el tratamiento no cambia lo ya vendido.
                 num_citas = item.num_sesiones_efectivas()
-                duracion_min = max((ts.duracion_min for ts in tipos_sesion), default=0)
+                duracion_min = max((duracion_de_bloque(ts) for ts in tipos_sesion), default=0)
                 sesiones_detalle = item.bloques_vendidos()
                 if sesiones_detalle is None:
                     sesiones_detalle = [
-                        {"nombre": ts.nombre, "cantidad": ts.cantidad, "duracion_min": ts.duracion_min}
+                        {"nombre": ts.nombre, "cantidad": ts.cantidad, "duracion_min": duracion_de_bloque(ts)}
                         for ts in tipos_sesion
                     ]
             else:

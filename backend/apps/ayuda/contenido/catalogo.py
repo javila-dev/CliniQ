@@ -212,9 +212,26 @@ tratamiento.
 
 **Lo que ya vendiste no cambia.** Al aceptar una cotización, las sesiones del
 tratamiento quedan guardadas tal como se vendieron. Editar el tratamiento después
-solo afecta a las próximas ventas: los pacientes que ya lo compraron conservan sus
-sesiones. Si abres un tratamiento ya vendido, el formulario te avisa cuántos
-pacientes lo tienen.
+no cambia cuántas sesiones ni el precio de quienes ya lo compraron. Si abres un
+tratamiento ya vendido, el formulario te avisa cuántos pacientes lo tienen.
+
+La **duración** es distinta: sí les llega a las sesiones que les quedan.
+
+- Una sesión con procedimientos dura la suma de sus procedimientos. Se cambia en la
+  duración de cada procedimiento, y el cambio llega a todos los tratamientos que lo
+  llevan.
+- Una sesión sin procedimientos dura lo que escribiste en ella. Se cambia en el
+  tratamiento.
+
+Al agendar una sesión de un paquete, la agenda dice cuánto dura y de dónde sale ese
+tiempo, con un enlace a dónde se cambia.
+
+Dos cosas no se mueven solas: las **citas ya agendadas**, que conservan su hora de
+fin, y los paquetes que se vendieron con una **versión anterior** de una sesión (si
+la sesión se quitó y se volvió a crear). Cuando pasa, el formulario del tratamiento
+lo muestra y el botón **Poner al día los paquetes vendidos** los actualiza. Una
+cita que más larga se cruzaría con otra queda como está, y se te dice cuál es para
+que la cambies de hora en la agenda.
 
 Una cotización que todavía no se ha aceptado sí sigue al catálogo: si cambias el
 tratamiento antes de aceptarla, verá la versión nueva.

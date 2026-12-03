@@ -1468,7 +1468,9 @@ class TratamientoCatalogoViewSet(ClinicaWriteMixin, HasClinicamente, ModelViewSe
     ).all().order_by("nombre")
 
     def get_permissions(self):
-        if self.action in {"create", "update", "partial_update", "destroy", "agregar_tipo", "tipo_detalle"}:
+        if self.action in {
+            "create", "update", "partial_update", "destroy", "agregar_tipo", "tipo_detalle", "duracion_vendidos",
+        }:
             permission_classes = (RequirePermission("servicios.gestionar"),)
         else:
             # Catálogo de referencia para los selectores de agenda, cotizaciones y
@@ -1598,6 +1600,32 @@ class TratamientoCatalogoViewSet(ClinicaWriteMixin, HasClinicamente, ModelViewSe
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(TipoSesionSerializer(tipo).data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["get", "post"], url_path="duracion-vendidos")
+    def duracion_vendidos(self, request, pk=None):
+        """GET: qué paquetes vendidos y citas futuras no tienen la duración de hoy.
+        POST: los pone al día (ver apps.agenda.duracion_paquetes)."""
+        from apps.agenda import duracion_paquetes
+
+        tratamiento = self.get_object()
+        if request.method == "GET":
+            return Response(duracion_paquetes.revisar(tratamiento))
+        citas = request.data.get("citas") if isinstance(request.data, dict) else None
+        if citas is not None and not isinstance(citas, list):
+            raise ValidationError({"citas": "Debe ser una lista de ids de citas."})
+        resultado = duracion_paquetes.actualizar(tratamiento, citas)
+        registrar_accion(
+            request,
+            "tratamiento.actualizar_duracion_vendidos",
+            tratamiento,
+            {
+                "paquetes": resultado["paquetes_actualizados"],
+                "sesiones": resultado["sesiones_actualizadas"],
+                "citas_ajustadas": [c["id"] for c in resultado["citas_ajustadas"]],
+                "citas_no_ajustadas": [c["id"] for c in resultado["citas_no_ajustadas"]],
+            },
+        )
+        return Response(resultado)
 
 
 # ─── Campañas ─────────────────────────────────────────────────────────────────

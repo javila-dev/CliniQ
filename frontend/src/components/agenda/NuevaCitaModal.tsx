@@ -40,6 +40,8 @@ import {
 } from '@/components/ui/dialog'
 import { cn, formatTime, todayISO } from '@/lib/utils'
 import type { BusquedaPaciente, CreatePacienteRequest } from '@/types/pacientes'
+import type { OrigenDuracion } from '@/types/clinicas'
+import { OrigenDuracionSesion } from './OrigenDuracionSesion'
 
 type ModoCita = 'cotizacion' | 'servicio' | 'libre'
 
@@ -248,6 +250,7 @@ export function NuevaCitaModal({
           id: s.id,
           label: `Sesión ${posicion}/${todas.length} · ${g.tipo_sesion_nombre}${s.es_obsequio ? ' (obsequio)' : ''}`,
           procedimientos: g.procedimientos,
+          duracion: g.duracion ?? null,
         }))
     }
     return (tratamientoDetalle.sesiones ?? [])
@@ -256,8 +259,10 @@ export function NuevaCitaModal({
         id: s.id,
         label: `Sesión ${s.sesion_numero} · ${s.paso_nombre}`,
         procedimientos: [] as string[],
+        duracion: null as OrigenDuracion | null,
       }))
   }, [tratamientoDetalle])
+  const duracionSesionElegida = sesionesPendientes.find((s) => s.id === sesionEjecutada)?.duracion ?? null
 
   const { mutateAsync, isPending } = useMutation({
     meta: { errorManejado: true }, // el try/catch muestra el error
@@ -682,6 +687,9 @@ export function NuevaCitaModal({
                       ))}
                     </SelectContent>
                   </Select>
+                )}
+                {duracionSesionElegida && duracionSesionElegida.minutos > 0 && (
+                  <OrigenDuracionSesion origen={duracionSesionElegida} />
                 )}
               </div>
             )}

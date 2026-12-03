@@ -1,3 +1,5 @@
+import type { OrigenDuracion } from './clinicas'
+
 // ── Tipos legacy (H25, compatibilidad con backend actual) ─────
 
 export type EstadoTratamiento = 'activo' | 'completado' | 'abandonado'
@@ -94,6 +96,7 @@ export interface GrupoSesiones {
   tipo_sesion_id:    string
   tipo_sesion_nombre: string
   procedimientos:    string[]    // nombres
+  duracion?:         OrigenDuracion  // cuánto dura y de dónde sale
   total:             number
   completadas:       number
   pendientes:        number

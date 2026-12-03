@@ -197,9 +197,11 @@ class TratamientoPacienteSerializer(serializers.ModelSerializer):
         return obj.sesiones_completadas
 
     def get_grupos(self, obj):
+        from apps.clinicas.duraciones import origen_de_bloque
+
         grupos = []
         tipos = {}
-        for sesion in obj.sesiones.select_related("tipo_sesion").prefetch_related(
+        for sesion in obj.sesiones.select_related("tipo_sesion__tratamiento").prefetch_related(
             "procedimientos_ejecutados",
             "consentimientos_verificados",
             "tipo_sesion__procedimientos__procedimiento",
@@ -216,6 +218,8 @@ class TratamientoPacienteSerializer(serializers.ModelSerializer):
                     "tipo_sesion_id": str(tipo.id),
                     "tipo_sesion_nombre": tipo.nombre,
                     "procedimientos": procedimientos,
+                    # Cuánto dura y de dónde sale, para saber dónde se cambia.
+                    "duracion": origen_de_bloque(tipo),
                     "total": 0,
                     "completadas": 0,
                     "pendientes": 0,

@@ -443,7 +443,11 @@ class HallazgosMediosTests(ClinicaFixtureMixin, TestCase):
             id=1, tratamiento_id=1, tratamiento=SimpleNamespace(nombre="paquete facial"), descripcion="Paquete",
             servicio_id=None,
         )
-        sesion = SimpleNamespace(tipo_sesion=SimpleNamespace(duracion_min=30, nombre="Control"), procedimiento_id=None)
+        sin_procedimientos = SimpleNamespace(all=lambda: [])
+        sesion = SimpleNamespace(
+            tipo_sesion=SimpleNamespace(duracion_min=30, nombre="Control", procedimientos=sin_procedimientos),
+            procedimiento_id=None,
+        )
         self.assertEqual(_resolver_duracion(None, item, None, sesion), (30, "Paquete Facial"))
 
 

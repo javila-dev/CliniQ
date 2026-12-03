@@ -1021,6 +1021,16 @@ class TipoSesionSerializer(serializers.ModelSerializer):
             "procedimientos",
         )
 
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if isinstance(instance, TipoSesion):
+            # Con procedimientos, la suma de hoy: el valor guardado queda viejo si
+            # después cambia la duración de uno de ellos.
+            from apps.clinicas.duraciones import duracion_de_bloque
+
+            data["duracion_min"] = duracion_de_bloque(instance)
+        return data
+
     def validate_cantidad(self, value):
         if value < 1:
             raise serializers.ValidationError("La cantidad debe ser mayor o igual a 1.")
