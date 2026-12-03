@@ -380,3 +380,44 @@ class CorreccionSoporte(BaseModel):
 
     def __str__(self) -> str:
         return f"{self.tipo} {self.cita_id}"
+
+
+class AprobacionCierreMora(BaseModel):
+    """Permiso de un admin para registrar la atención de una cita ya pasada
+    cuyo paciente tiene mora.
+
+    La mora no deja recibir ni iniciar la atención. Cuando la cita ya ocurrió y
+    nadie la cerró, quien la atendió pide registrarla y un admin lo aprueba solo
+    para esa cita: la deuda sigue frenando todo lo demás del paciente.
+    """
+
+    class Estado(models.TextChoices):
+        PENDIENTE = "pendiente", "Pendiente"
+        APROBADA = "aprobada", "Aprobada"
+        RECHAZADA = "rechazada", "Rechazada"
+
+    clinica = models.ForeignKey("clinicas.Clinica", on_delete=models.CASCADE, related_name="aprobaciones_cierre_mora")
+    cita = models.ForeignKey(Cita, on_delete=models.CASCADE, related_name="aprobaciones_cierre_mora")
+    estado = models.CharField(max_length=20, choices=Estado.choices, default=Estado.PENDIENTE)
+    solicitada_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+",
+    )
+    decidida_por = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+    )
+    decidida_en = models.DateTimeField(null=True, blank=True)
+    motivo_rechazo = models.CharField(max_length=500, blank=True)
+    # Lo que debía el paciente al pedirla, para explicarla después.
+    deuda = models.JSONField(default=dict, blank=True)
+
+    class Meta:
+        db_table = "aprobaciones_cierre_mora"
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["cita"], condition=models.Q(estado="pendiente"), name="una_aprobacion_mora_pendiente_por_cita",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.cita_id} {self.estado}"

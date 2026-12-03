@@ -556,7 +556,16 @@ class NotaClinicaViewSet(
         from apps.agenda.models import Cita
 
         with transaction.atomic():
-            Cita.objects.select_for_update().filter(pk=cita_id).first()
+            cita = Cita.objects.select_for_update().filter(pk=cita_id).first()
+            # Una atención ya cerrada con su nota no abre otra (Por cerrar ›
+            # Falta la nota solo documenta las que no la tienen).
+            if cita is not None and cita.estado == Cita.Estado.COMPLETADA and NotaClinica.objects.filter(
+                cita=cita, activo=True, estado=NotaClinica.EstadoNota.COMPLETADA,
+            ).exists():
+                return Response(
+                    {"error": "Esta atención ya está cerrada con su nota.", "code": "NOTA_YA_CERRADA"},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             existente = (
                 self.get_queryset()
                 .filter(cita_id=cita_id, estado=NotaClinica.EstadoNota.BORRADOR, activo=True)

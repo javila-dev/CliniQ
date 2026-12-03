@@ -69,7 +69,74 @@ Al terminar, el profesional cierra la atención. Con eso la cita pasa a
 tratamiento, esa sesión queda marcada como realizada.
 
 > Al final del día la cola debería quedar vacía. Un paciente que se quedó «en
-> curso» toda la noche bloquea al profesional a la mañana siguiente.
+> curso» toda la noche bloquea al profesional a la mañana siguiente. Lo que
+> quede abierto aparece en **Atenciones › Por cerrar** (ver «Cerrar las citas
+> que quedaron abiertas»).
+""",
+    },
+    {
+        "slug": "cerrar-citas-pendientes",
+        "categoria": "atenciones",
+        "titulo": "Cerrar las citas que quedaron abiertas",
+        "resumen": "La pestaña Por cerrar de Atenciones: las citas que ya pasaron y nadie cerró, y las atendidas sin nota. Cómo registrar una atención días después, qué pasa si el paciente tiene mora y quién ve las citas de los demás.",
+        "area": "atenciones",
+        "keywords": "por cerrar, sin cerrar, citas abiertas, registrar atención, nota pendiente, no asistió, mora, aprobación, pendientes",
+        "destacado": False,
+        "contenido": """
+En **Atenciones › Por cerrar** está todo lo que quedó abierto. El número junto a
+**Atenciones** en el menú dice cuántas te esperan.
+
+## Qué aparece
+
+**Sin cerrar**: ya pasó su hora y nadie dijo qué pasó.
+
+| Lo que dice | Qué hacer |
+|---|---|
+| Nadie registró si vino | Si vino: **Sí vino, registrar**. Si no: **No asistió**. |
+| Llegó y no se inició la atención | **Registrar atención**. |
+| Se inició y no se cerró | **Terminar atención**: abre la nota donde quedó. |
+
+**Falta la nota**: quedaron como atendidas con la historia vacía o en borrador.
+**Escribir nota** o **Terminar nota** abre la atención para completarla.
+
+Para marcar varias como **No asistió** a la vez, selecciónalas con la casilla y
+usa el botón de arriba.
+
+## Atendida se cierra con su nota
+
+Una cita solo queda atendida cuando su nota está cerrada: no hay forma de
+marcarla como completada sin escribirla.
+
+**Registrar atención** abre la pantalla de la atención aunque la cita sea de
+días atrás, sin pasar por la sala de espera ni por los pasos de recepción (la
+cita ya ocurrió). La hora de inicio queda la de la agenda. Si el paciente tenía
+consentimientos sin firmar, CliniQ avisa y lo deja anotado en el historial de la
+cita.
+
+## Si el paciente tiene mora
+
+Con el bloqueo por mora encendido, una cita de un paciente con cuotas vencidas
+no se registra directamente: el botón cambia a **Pedir aprobación**. La solicitud
+le aparece a los administradores en **Por cerrar › Esperan tu aprobación**.
+
+- Si la **aprueban**, ya puedes registrar esa atención.
+- Si la **rechazan**, ves el motivo y puedes volver a pedirla.
+
+La aprobación vale solo para esa cita: el paciente sigue bloqueado para recibirlo
+o atenderlo de nuevo hasta que se resuelva la deuda. Un administrador registra
+sin pedir aprobación, y queda anotado que fue él.
+
+## Ver las citas de los demás
+
+Cada profesional ve las suyas. Quien tiene el permiso **Ver las citas por cerrar
+de todos** (los administradores lo tienen) elige arriba **Mías**, **Todos** o
+**Elegir profesionales**, y ve un resumen por profesional con la cita más vieja.
+
+Las citas de otro profesional se pueden marcar como **No asistió** o cancelar
+(desde **Ver cita**), pero solo quien atendió escribe la nota.
+
+> Revisar Por cerrar al final de cada día deja la agenda y los reportes del mes
+> limpios.
 """,
     },
     {

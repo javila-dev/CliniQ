@@ -399,8 +399,8 @@ nota clínica y de la firma de asistencia, quién la agendó y quién vendió el
 tratamiento.
 
 > Las citas **sin cerrar** son las que nadie registró: el paciente vino y no se
-> cerró la atención, o no vino y no se marcó. Revisarlas al final de cada semana
-> deja los números del mes limpios.
+> cerró la atención, o no vino y no se marcó. Se cierran desde **Atenciones ›
+> Por cerrar**; revisarlas al final de cada semana deja los números del mes limpios.
 """,
     },
 ]

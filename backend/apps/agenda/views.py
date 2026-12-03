@@ -26,6 +26,7 @@ from apps.agenda.confirmacion import (
     registrar_no_confirmo,
 )
 from apps.agenda.models import BloqueoAgenda, Cita, RegistroConfirmacion
+from apps.agenda.por_cerrar import CIERRE_TARDIO_HORAS
 from apps.agenda.services import AgendaError, iniciar_checkin_otp_cita, registrar_checkin_foto_cita, verificar_otp_cita
 from apps.agenda.serializers import (
     BloqueoAgendaSerializer,
@@ -55,6 +56,7 @@ from apps.users.authorization import (
     puede_atender_la_cita,
     sede_ids_para_filtro,
     user_has_permission,
+    user_is_tenant_admin,
     user_sede_ids_acotadas,
     ve_solo_su_agenda,
 )
@@ -160,7 +162,13 @@ class CitaViewSet(ModelViewSet):
             permission_classes = (RequirePermission("agenda.citas.crear"),)
         elif self.action in {"update", "partial_update"}:
             permission_classes = (RequirePermission("agenda.citas.editar"),)
-        elif self.action in {"cambiar_estado", "firma_profesional", "firma_profesional_documento", "completar_atencion"}:
+        elif self.action in {"por_cerrar", "por_cerrar_conteo", "decidir_aprobacion_mora"}:
+            # Lo acota apps/agenda/por_cerrar.py: lo propio, o todos con su permiso.
+            permission_classes = (PuedeVerCitas,)
+        elif self.action in {
+            "cambiar_estado", "firma_profesional", "firma_profesional_documento", "completar_atencion",
+            "registrar_atencion", "solicitar_aprobacion_mora",
+        }:
             permission_classes = (CanChangeAppointmentState,)
         elif self.action == "destroy":
             permission_classes = (RequirePermission("agenda.citas.eliminar"),)
@@ -243,6 +251,10 @@ class CitaViewSet(ModelViewSet):
             queryset = queryset.filter(fecha_inicio__date__lt=fecha_inicio_date_lt)
         if canal_origen:
             queryset = queryset.filter(canal_origen=canal_origen)
+        # Solo las que ya terminaron su horario: con estado__in abiertos son las
+        # "sin cerrar" (las de más tarde hoy aún no lo son).
+        if self.request.query_params.get("vencidas") in {"1", "true"}:
+            queryset = queryset.filter(fecha_fin__lte=timezone.now())
         if paciente:
             queryset = queryset.filter(paciente_id=paciente)
         if firma_asistencia_estado:
@@ -486,6 +498,13 @@ class CitaViewSet(ModelViewSet):
 
         if nuevo_estado in {Cita.Estado.EN_CURSO, Cita.Estado.COMPLETADA} and not puede_atender_la_cita(request.user, cita):
             raise PermissionDenied("Solo quien atiende esta cita puede iniciar o cerrar la atención.")
+        # Atendida se cierra siempre con su nota (completar_atencion). Por aquí
+        # quedaban citas completadas con la historia vacía o en borrador.
+        if nuevo_estado == Cita.Estado.COMPLETADA:
+            raise ValidationError({
+                "error": "Para cerrar una cita como atendida, termina la atención con su nota.",
+                "code": "NOTA_REQUERIDA",
+            })
 
         # Bloqueo duro por mora (clínica con bloquear_agenda_por_deuda y cuotas
         # vencidas en cualquier cartera del paciente): se agenda con aviso, pero
@@ -661,6 +680,20 @@ class CitaViewSet(ModelViewSet):
         with transaction.atomic():
             cita = Cita.objects.select_for_update().get(pk=self.get_object().pk)
             if cita.estado == Cita.Estado.COMPLETADA:
+                # Completada sin nota cerrada (Por cerrar › Falta la nota): se
+                # documenta después y aquí se cierra la nota; la cita ya estaba
+                # cerrada. Sin borradores es idempotente (AT-03).
+                borradores = NotaClinica.objects.filter(
+                    cita=cita, activo=True, estado=NotaClinica.EstadoNota.BORRADOR,
+                )
+                if borradores.exists():
+                    if not puede_atender_la_cita(request.user, cita):
+                        raise PermissionDenied("Solo quien atiende esta cita puede cerrar la atención.")
+                    for abierta in borradores:
+                        exigir_documentable(request.user, abierta, en_borrador=False)
+                        abierta.estado = NotaClinica.EstadoNota.COMPLETADA
+                        abierta.save(update_fields=["estado", "updated_at"])
+                        registrar_accion(request, "nota.completar", abierta, {"historia_id": str(abierta.historia_id)})
                 return Response(CitaSerializer(cita).data, status=status.HTTP_200_OK)
             if not puede_atender_la_cita(request.user, cita):
                 raise PermissionDenied("Solo quien atiende esta cita puede cerrar la atención.")
@@ -673,6 +706,11 @@ class CitaViewSet(ModelViewSet):
             if nota is None:
                 raise ValidationError({"error": "La atención no tiene nota.", "code": "NOTA_REQUERIDA"})
             exigir_documentable(request.user, nota, en_borrador=False)
+
+            # Cerrada mucho después (Por cerrar): la sesión y el fin real son los
+            # de la cita, no los del día en que alguien se acordó de cerrarla.
+            cierre_tardio = timezone.now() - cita.fecha_fin > timedelta(hours=CIERRE_TARDIO_HORAS)
+            inicio_local = timezone.localtime(cita.fecha_inicio)
 
             sesion = _sesion_vinculada_o_pendiente(cita)
             if sesion is not None and sesion.estado == SesionProcedimiento.Estado.PENDIENTE:
@@ -690,6 +728,8 @@ class CitaViewSet(ModelViewSet):
                         # La sesión es del profesional de la cita, no de quien la cierra (AT-11).
                         profesional=cita.profesional or sesion.profesional,
                         procedimientos_ejecutados=ejecutados,
+                        **({"fecha": inicio_local.date(), "hora": inicio_local.time().replace(microsecond=0)}
+                           if cierre_tardio else {}),
                     )
                 except ProtocolosError as exc:
                     transaction.set_rollback(True)
@@ -703,11 +743,109 @@ class CitaViewSet(ModelViewSet):
             cita.estado = Cita.Estado.COMPLETADA
             update_fields = ["estado", "updated_at"]
             if cita.fecha_fin_real is None:
-                cita.fecha_fin_real = timezone.now()
+                cita.fecha_fin_real = (
+                    max(cita.fecha_fin, cita.fecha_inicio_real or cita.fecha_fin)
+                    if cierre_tardio else timezone.now()
+                )
                 update_fields.append("fecha_fin_real")
             cita.save(update_fields=update_fields)
-        registrar_accion(request, "cita.completar", cita)
+        registrar_accion(request, "cita.completar", cita, {"cierre_tardio": True} if cierre_tardio else None)
         return Response(CitaSerializer(cita).data, status=status.HTTP_200_OK)
+
+    # ── Por cerrar (ver apps/agenda/por_cerrar.py) ────────────────────────────
+
+    def _filtros_por_cerrar(self, request):
+        params = request.query_params
+        profesionales = [p.strip() for p in (params.get("profesionales") or "").split(",") if p.strip()]
+        return {
+            "profesionales": profesionales,
+            "sede": params.get("sede") or None,
+            "desde": params.get("desde") or None,
+            "hasta": params.get("hasta") or None,
+        }
+
+    @action(detail=False, methods=["get"], url_path="por_cerrar", pagination_class=None)
+    def por_cerrar(self, request, *args, **kwargs):
+        from apps.agenda import por_cerrar
+
+        clinica = get_clinica_activa(request)
+        if clinica is None:
+            return Response({"error": "Sin clínica activa."}, status=status.HTTP_400_BAD_REQUEST)
+        filtros = self._filtros_por_cerrar(request)
+        qs = por_cerrar.acotar(por_cerrar.citas_por_cerrar(clinica), request.user, request, **filtros)
+        qs = (
+            qs.select_related("paciente", "profesional", "sede", "servicio")
+            .prefetch_related("aprobaciones_cierre_mora__solicitada_por", "aprobaciones_cierre_mora__decidida_por")
+            .order_by("fecha_inicio")
+        )
+        total = qs.count()
+        citas = list(qs[: por_cerrar.LIMITE])
+        abiertas = [c for c in citas if c.estado in por_cerrar.SIN_INICIAR]
+        deudas = por_cerrar.deudas_de({c.paciente for c in abiertas}, clinica)
+        es_admin = user_is_tenant_admin(request.user)
+        return Response({
+            "puede_ver_todos": por_cerrar.puede_ver_todos(request.user, request),
+            "es_admin": es_admin,
+            "total": total,
+            "limite": por_cerrar.LIMITE,
+            "profesionales": por_cerrar.resumen(qs),
+            "citas": [por_cerrar.serializar(c, request.user, request, deudas=deudas) for c in citas],
+        })
+
+    @action(detail=False, methods=["get"], url_path="por_cerrar_conteo", pagination_class=None)
+    def por_cerrar_conteo(self, request, *args, **kwargs):
+        """Para el contador del menú: lo propio por cerrar y, al admin, las
+        aprobaciones de mora que esperan."""
+        from apps.agenda import por_cerrar
+
+        clinica = get_clinica_activa(request)
+        if clinica is None:
+            return Response({"mias": 0, "aprobaciones": 0})
+        user = request.user
+        mias = 0
+        if getattr(user, "es_profesional", False):
+            mias = por_cerrar.citas_por_cerrar(clinica).filter(profesional=user).count()
+        aprobaciones = 0
+        if user_is_tenant_admin(user):
+            aprobaciones = por_cerrar.aprobaciones_pendientes(clinica, sede_ids_para_filtro(user)).count()
+        return Response({"mias": mias, "aprobaciones": aprobaciones})
+
+    @action(detail=True, methods=["post"], url_path="registrar_atencion")
+    def registrar_atencion(self, request, pk=None):
+        from apps.agenda import por_cerrar
+
+        resultado = por_cerrar.registrar_atencion(self.get_object().pk, request.user, request)
+        return Response({
+            "cita": CitaSerializer(resultado["cita"], context={"request": request}).data,
+            "consentimientos_pendientes": resultado["consentimientos_pendientes"],
+        })
+
+    @action(detail=True, methods=["post"], url_path="solicitar_aprobacion_mora")
+    def solicitar_aprobacion_mora(self, request, pk=None):
+        from apps.agenda import por_cerrar
+
+        aprobacion = por_cerrar.solicitar_aprobacion(self.get_object().pk, request.user, request)
+        return Response(por_cerrar._aprobacion_payload(aprobacion), status=status.HTTP_201_CREATED)
+
+    @action(
+        detail=False, methods=["post"], pagination_class=None,
+        url_path=r"aprobaciones_mora/(?P<aprobacion_id>[0-9a-f-]+)/decidir",
+    )
+    def decidir_aprobacion_mora(self, request, aprobacion_id=None, *args, **kwargs):
+        from apps.agenda import por_cerrar
+        from apps.agenda.models import AprobacionCierreMora
+
+        clinica = get_clinica_activa(request)
+        if not AprobacionCierreMora.objects.filter(pk=aprobacion_id, clinica=clinica).exists():
+            return Response({"error": "No existe."}, status=status.HTTP_404_NOT_FOUND)
+        decision = request.data.get("decision")
+        if decision not in {"aprobar", "rechazar"}:
+            raise ValidationError({"error": "La decisión es aprobar o rechazar."})
+        aprobacion = por_cerrar.decidir_aprobacion(
+            aprobacion_id, request.user, aprobar=decision == "aprobar",
+            motivo=str(request.data.get("motivo") or ""), request=request,
+        )
+        return Response(por_cerrar._aprobacion_payload(aprobacion))
 
     @action(detail=True, methods=["get", "post"], url_path="firma_profesional")
     def firma_profesional(self, request, pk=None):
