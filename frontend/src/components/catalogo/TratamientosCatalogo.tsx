@@ -7,6 +7,7 @@ import {
 } from 'lucide-react'
 import { clinicasApi } from '@/lib/api/clinicas'
 import { useDebounce } from '@/hooks/useDebounce'
+import { useAbrirDesdeUrl } from '@/hooks/useAbrirDesdeUrl'
 import { TratamientoDialog } from '@/components/configuracion/TratamientoDialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -151,6 +152,7 @@ export function TratamientosCatalogo() {
   const abrirNuevo = () => { setEditTarget(null); setDuplicando(false); setDialogOpen(true) }
   const abrirEdicion = (t: TratamientoCatalogo) => { setEditTarget(t); setDuplicando(false); setDialogOpen(true) }
   const abrirCopia = (t: TratamientoCatalogo) => { setEditTarget(t); setDuplicando(true); setDialogOpen(true) }
+  useAbrirDesdeUrl(clinicasApi.tratamientos.get, abrirEdicion, puedeGestionar)
 
   return (
     <div className="space-y-4">

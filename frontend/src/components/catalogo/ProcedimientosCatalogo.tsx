@@ -14,6 +14,7 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog'
 import { ErrorState } from '@/components/shared/ErrorState'
 import { useAuthStore } from '@/store/authStore'
 import { useDebounce } from '@/hooks/useDebounce'
+import { useAbrirDesdeUrl } from '@/hooks/useAbrirDesdeUrl'
 import { useToast } from '@/hooks/use-toast'
 import { cn } from '@/lib/utils'
 import { mensajeDeError } from '@/lib/errores'
@@ -215,6 +216,7 @@ export function ProcedimientosCatalogo() {
   const total = data?.count ?? 0
   const totalPages = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const abrirNuevo = () => { setEditTarget(null); setDialogOpen(true) }
+  useAbrirDesdeUrl(clinicasApi.procedimientos.get, (s: Servicio) => { setEditTarget(s); setDialogOpen(true) }, puedeGestionar)
 
   return (
     <div className="space-y-4">

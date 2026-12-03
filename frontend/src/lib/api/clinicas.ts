@@ -75,6 +75,7 @@ import type {
   Procedimiento, CreateProcedimientoRequest, UpdateProcedimientoRequest,
   PasoProtocolo, ServicioConsentimientoRequerido, ServicioDiagrama, ServicioGrupoZonas,
   TratamientoCatalogo, CreateTratamientoCatalogoRequest, TipoSesion, CreateTipoSesionRequest,
+  RevisionDuracionVendidos, ResultadoDuracionVendidos,
   RecordatorioConfig, UpdateRecordatorioConfigRequest,
   ConfiguracionFacial, UpdateConfiguracionFacialRequest,
   PlantillaAsistencia, CreatePlantillaAsistenciaRequest,
@@ -553,6 +554,20 @@ export const clinicasApi = {
 
     removeTipo: async (id: string, tipoId: string): Promise<void> => {
       await apiClient.delete(`/clinicas/tratamientos/${id}/tipos/${tipoId}/`)
+    },
+
+    /** Paquetes vendidos y citas futuras que no tienen la duración de hoy. */
+    revisarDuracionVendidos: async (id: string): Promise<RevisionDuracionVendidos> => {
+      const res = await apiClient.get<RevisionDuracionVendidos>(`/clinicas/tratamientos/${id}/duracion-vendidos/`)
+      return res.data
+    },
+
+    /** Los pone al día: paquetes a la versión de hoy y citas futuras que caben. */
+    actualizarDuracionVendidos: async (id: string, citas?: string[]): Promise<ResultadoDuracionVendidos> => {
+      const res = await apiClient.post<ResultadoDuracionVendidos>(
+        `/clinicas/tratamientos/${id}/duracion-vendidos/`, citas ? { citas } : {},
+      )
+      return res.data
     },
   },
 

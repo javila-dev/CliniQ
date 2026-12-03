@@ -242,6 +242,8 @@ export function ProcedimientoDialog({ open, onOpenChange, procedimiento, servici
   const requiereConsentimiento = useWatch({ control, name: 'requiere_consentimiento' })
   const precioGeneral = useWatch({ control, name: 'precio_base' })
   const consentimientoCadaVez = useWatch({ control, name: 'consentimiento_cada_vez' })
+  const duracionMin = useWatch({ control, name: 'duracion_min' })
+  const cambiaDuracion = !!fullTarget && duracionMin !== fullTarget.duracion_min
 
   const { data: templates } = useQuery({
     queryKey: ['plantillas-consentimiento'],
@@ -450,6 +452,13 @@ export function ProcedimientoDialog({ open, onOpenChange, procedimiento, servici
           )} />
         </div>
       </div>
+      {cambiaDuracion && (
+        <p className="-mt-2 text-xs text-muted-foreground">
+          Las sesiones de tratamiento que llevan este procedimiento duran la suma de sus procedimientos: también cambian,
+          incluidas las que les quedan a los paquetes ya vendidos. Las citas ya agendadas conservan su hora; se ponen al
+          día desde cada tratamiento, en «Poner al día los paquetes vendidos».
+        </p>
+      )}
 
       <Controller name="precios_sede" control={control} render={({ field }) => (
         <PreciosPorSedeEditor
