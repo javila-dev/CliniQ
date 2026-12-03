@@ -8,7 +8,7 @@ import {
   PersonStanding, CheckCircle2, LayoutList,
 } from 'lucide-react'
 import Link from 'next/link'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { agendaApi } from '@/lib/api/agenda'
 import { pacientesApi } from '@/lib/api/pacientes'
 import { historiaClinicaApi } from '@/lib/api/historiaClinica'
@@ -45,7 +45,7 @@ import { estadoOperativo, progresoRecepcion } from '@/lib/recepcion'
 import { EnlaceCambiarPasos, EtiquetaEstadoOperativo, PasosRecepcion, QueFalta } from '@/components/atenciones/EstadoPreparacion'
 import { toast } from '@/hooks/use-toast'
 import { mensajeDeError } from '@/lib/errores'
-import { cn, formatTime, formatDuracion } from '@/lib/utils'
+import { cn, formatDate as formatFecha, formatTime, formatDuracion } from '@/lib/utils'
 
 interface Props {
   params: Promise<{ citaId: string }>
@@ -66,6 +66,7 @@ function getPacienteId(cita: { paciente?: unknown } | null | undefined): string 
 export default function AtencionCitaPage({ params }: Props) {
   const { citaId } = use(params)
   const router = useRouter()
+  const searchParams = useSearchParams()
   const [isNavigating, startTransition] = useTransition()
   const queryClient = useQueryClient()
   const { tabsActivos } = useAtencionConfig()
@@ -135,7 +136,13 @@ export default function AtencionCitaPage({ params }: Props) {
   // Para cualquier otro estado se muestra un gate (ver más abajo) y no se crea
   // borrador de nota.
   const enCurso = cita?.estado === 'en_curso'
-  const isReady = !loadingCita && !loadingPaciente && Boolean(cita) && Boolean(historia) && enCurso
+  // Por cerrar › Falta la nota: la cita ya está completada y se documenta
+  // después. "Completar atención" cierra la nota; la cita no cambia.
+  const completandoNota = cita?.estado === 'completada' && searchParams.get('completar_nota') === '1'
+  // Lo registrado después de la cita (o la nota pendiente) vuelve a Por cerrar.
+  const volverA = completandoNota || searchParams.get('desde') === 'por-cerrar' ? '/atenciones?tab=por-cerrar' : '/atenciones'
+  const documentable = enCurso || completandoNota
+  const isReady = !loadingCita && !loadingPaciente && Boolean(cita) && Boolean(historia) && documentable
 
   useEffect(() => {
     if (!isReady || !historia || !cita) return
@@ -191,7 +198,7 @@ export default function AtencionCitaPage({ params }: Props) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['citas'] })
       clearNota()
-      startTransition(() => router.push('/atenciones'))
+      startTransition(() => router.push(volverA))
     },
     onError: (err: any) => {
       const data = err?.response?.data ?? {}
@@ -268,7 +275,7 @@ export default function AtencionCitaPage({ params }: Props) {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['citas'] })
       clearNota()
-      startTransition(() => router.push('/atenciones'))
+      startTransition(() => router.push(volverA))
     },
     onError: (err) => toast.error('No se pudo descartar la atención', mensajeDeError(err)),
   })
@@ -350,9 +357,11 @@ export default function AtencionCitaPage({ params }: Props) {
 
   // ── Render guard ───────────────────────────────────────────────────────────
 
-  const minutosTranscurridos = cita?.fecha_inicio_real
+  const minutosTranscurridos = cita?.fecha_inicio_real && !completandoNota
     ? Math.floor((Date.now() - new Date(cita.fecha_inicio_real).getTime()) / 60000)
     : null
+  // Registrada días después: el reloj de la atención no dice nada útil.
+  const registradaDespues = minutosTranscurridos !== null && minutosTranscurridos > 12 * 60
 
   if (loadingCita || (pacienteId && loadingPaciente) || cargandoVista) return <LoadingState rows={6} />
   if (!cita) {
@@ -366,7 +375,7 @@ export default function AtencionCitaPage({ params }: Props) {
   // La pantalla clínica solo se abre para citas en curso. Cualquier otra vía
   // (p.ej. el link "Ver" de la tabla de admin sobre una cita en espera) cae
   // aquí en vez de saltarse el wizard.
-  if (cita.estado !== 'en_curso') {
+  if (!documentable) {
     const cerrada = ['completada', 'cancelada', 'no_asistio'].includes(cita.estado)
     // Sin los pasos de recepción no se inicia (el backend también lo exige).
     const progreso = progresoRecepcion(cita, wizardConfig)
@@ -520,7 +529,9 @@ export default function AtencionCitaPage({ params }: Props) {
     </Dialog>
   )
 
-  if (vista === 'sencilla') {
+  // Completar la nota pendiente o registrar una atención pasada se hace en la
+  // vista completa: la sencilla es la sesión de hoy, con su reloj.
+  if (vista === 'sencilla' && !completandoNota && !registradaDespues) {
     if (!historia) return <LoadingState rows={6} />
     return (
       <>
@@ -534,7 +545,7 @@ export default function AtencionCitaPage({ params }: Props) {
           onTerminada={() => {
             queryClient.invalidateQueries({ queryKey: ['citas'] })
             clearNota()
-            startTransition(() => router.push('/atenciones'))
+            startTransition(() => router.push(volverA))
           }}
           navegando={isNavigating}
         />
@@ -566,7 +577,7 @@ export default function AtencionCitaPage({ params }: Props) {
       <div className="flex items-center justify-between gap-3 px-6 py-3 border-b bg-background sticky top-0 z-10 min-w-0">
         <div className="flex items-center gap-3 min-w-0">
           <Button variant="ghost" size="sm" asChild className="shrink-0">
-            <Link href="/atenciones" aria-label="Volver a atenciones">
+            <Link href={volverA} aria-label="Volver a atenciones">
               <ArrowLeft className="h-4 w-4 xl:mr-1" />
               <span className="hidden xl:inline">Atenciones</span>
             </Link>
@@ -577,10 +588,20 @@ export default function AtencionCitaPage({ params }: Props) {
             <span className="font-semibold">{cita.paciente_nombre}</span>
             <span className="text-muted-foreground ml-2 uppercase">· {cita.servicio_nombre}</span>
           </div>
-          <Badge variant="secondary" className="text-xs bg-rose-50 text-rose-700 border-rose-200 shrink-0">
-            En atención
-          </Badge>
-          {minutosTranscurridos !== null && (
+          {completandoNota ? (
+            <Badge variant="secondary" className="text-xs bg-amber-50 text-amber-800 border-amber-200 shrink-0">
+              Nota pendiente · {formatFecha(cita.fecha_inicio)}
+            </Badge>
+          ) : registradaDespues ? (
+            <Badge variant="secondary" className="text-xs bg-amber-50 text-amber-800 border-amber-200 shrink-0">
+              Registrada después · {formatFecha(cita.fecha_inicio)}
+            </Badge>
+          ) : (
+            <Badge variant="secondary" className="text-xs bg-rose-50 text-rose-700 border-rose-200 shrink-0">
+              En atención
+            </Badge>
+          )}
+          {minutosTranscurridos !== null && !registradaDespues && (
             <span className="text-xs text-muted-foreground flex items-center gap-1 shrink-0">
               <Clock className="h-3 w-3" />
               {formatDuracion(minutosTranscurridos)}
@@ -589,7 +610,7 @@ export default function AtencionCitaPage({ params }: Props) {
         </div>
         <div className="flex items-center gap-2 shrink-0">
           <span className="text-xs text-muted-foreground">{formatTime(cita.fecha_inicio)}</span>
-          <Button
+          {!completandoNota && !registradaDespues && (<Button
             size="sm"
             variant="ghost"
             className="text-muted-foreground"
@@ -599,23 +620,26 @@ export default function AtencionCitaPage({ params }: Props) {
           >
             <LayoutList className="h-4 w-4 xl:mr-1.5" />
             <span className="hidden xl:inline">Vista sencilla</span>
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            className="text-muted-foreground hover:text-destructive"
-            onClick={() => setShowDescartar(true)}
-            aria-label="Descartar"
-            title="Descartar"
-          >
-            <XCircle className="h-4 w-4 xl:mr-1.5" />
-            <span className="hidden xl:inline">Descartar</span>
-          </Button>
+          </Button>)}
+          {/* La cita ya está completada: no hay nada que descartar. */}
+          {!completandoNota && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="text-muted-foreground hover:text-destructive"
+              onClick={() => setShowDescartar(true)}
+              aria-label="Descartar"
+              title="Descartar"
+            >
+              <XCircle className="h-4 w-4 xl:mr-1.5" />
+              <span className="hidden xl:inline">Descartar</span>
+            </Button>
+          )}
           <Button size="sm" onClick={handleCompletar} disabled={completando || verificando || isNavigating}>
             {(completando || verificando || isNavigating)
               ? <Loader2 className="h-4 w-4 mr-1.5 animate-spin" />
               : <CheckCircle className="h-4 w-4 mr-1.5" />}
-            {completando ? 'Completando…' : verificando ? 'Verificando…' : isNavigating ? 'Redirigiendo…' : 'Completar atención'}
+            {completando ? 'Completando…' : verificando ? 'Verificando…' : isNavigating ? 'Redirigiendo…' : completandoNota ? 'Cerrar nota' : 'Completar atención'}
           </Button>
         </div>
       </div>
@@ -846,10 +870,12 @@ export default function AtencionCitaPage({ params }: Props) {
           <DialogHeader>
             <DialogTitle className="flex items-center gap-2">
               <CheckCircle className="h-5 w-5 text-primary" />
-              Terminar atención
+              {completandoNota ? 'Cerrar nota' : 'Terminar atención'}
             </DialogTitle>
             <DialogDescription className="pt-1">
-              ¿Estás seguro que deseas terminar esta atención? La nota quedará cerrada y la cita pasará a completada.
+              {completandoNota
+                ? '¿Cerrar la nota de esta atención? Ya no se podrá cambiar.'
+                : '¿Estás seguro que deseas terminar esta atención? La nota quedará cerrada y la cita pasará a completada.'}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>
@@ -857,7 +883,7 @@ export default function AtencionCitaPage({ params }: Props) {
               Cancelar
             </Button>
             <Button onClick={() => { setShowConfirmCompletar(false); completar() }} disabled={completando}>
-              Sí, terminar atención
+              {completandoNota ? 'Sí, cerrar nota' : 'Sí, terminar atención'}
             </Button>
           </DialogFooter>
         </DialogContent>

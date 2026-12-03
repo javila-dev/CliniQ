@@ -1,6 +1,7 @@
 import { apiClient } from './client'
 import { cuerpoNumeroCliniq, enviarConConfirmacion, linkSinEnviar } from '@/store/numeroCliniqStore'
-import type { AvisoDeuda, Cita, CreateCitaRequest, CambiarEstadoRequest, Bloqueo, BloqueoAgenda, CreateBloqueoRequest, HorariosDetalle, RecursosLibres, RegistroConfirmacion, RecordatorioPendiente } from '@/types/agenda'
+import type { AprobacionCierreMora, ConteoPorCerrar, PorCerrar } from '@/types/agenda'
+import type { AvisoDeuda, Cita,CreateCitaRequest, CambiarEstadoRequest, Bloqueo, BloqueoAgenda, CreateBloqueoRequest, HorariosDetalle, RecursosLibres, RegistroConfirmacion, RecordatorioPendiente } from '@/types/agenda'
 import type { Paginated } from '@/types/common'
 import type { TarjetaCita } from '@/types/tarjeta'
 
@@ -41,6 +42,8 @@ export interface CitasFilter {
   fecha_inicio__date__lt?: string
   canal_origen?: string
   firma_asistencia_estado?: string
+  /** Solo las que ya terminaron su horario (con estados abiertos: las "sin cerrar"). */
+  vencidas?: '1'
   /** Agenda por sala o por equipo. */
   recurso?: string
   search?: string
@@ -80,6 +83,30 @@ export const agendaApi = {
     },
     cambiarEstado: async (id: string, data: CambiarEstadoRequest): Promise<Cita> => {
       const res = await apiClient.post<Cita>(`/agenda/citas/${id}/cambiar_estado/`, data)
+      return res.data
+    },
+    /** Atenciones › Por cerrar: lo propio, o de los profesionales elegidos (con su permiso). */
+    porCerrar: async (params?: { profesionales?: string; sede?: string; desde?: string; hasta?: string }): Promise<PorCerrar> => {
+      const res = await apiClient.get<PorCerrar>('/agenda/citas/por_cerrar/', { params })
+      return res.data
+    },
+    porCerrarConteo: async (): Promise<ConteoPorCerrar> => {
+      const res = await apiClient.get<ConteoPorCerrar>('/agenda/citas/por_cerrar_conteo/')
+      return res.data
+    },
+    /** Deja en curso una cita ya pasada para documentarla, sin pasar por recepción. */
+    registrarAtencion: async (id: string): Promise<{ cita: Cita; consentimientos_pendientes: string[] }> => {
+      const res = await apiClient.post<{ cita: Cita; consentimientos_pendientes: string[] }>(`/agenda/citas/${id}/registrar_atencion/`)
+      return res.data
+    },
+    solicitarAprobacionMora: async (id: string): Promise<AprobacionCierreMora> => {
+      const res = await apiClient.post<AprobacionCierreMora>(`/agenda/citas/${id}/solicitar_aprobacion_mora/`)
+      return res.data
+    },
+    decidirAprobacionMora: async (
+      aprobacionId: string, data: { decision: 'aprobar' | 'rechazar'; motivo?: string },
+    ): Promise<AprobacionCierreMora> => {
+      const res = await apiClient.post<AprobacionCierreMora>(`/agenda/citas/aprobaciones_mora/${aprobacionId}/decidir/`, data)
       return res.data
     },
     /** La hoja del paquete de la cita, para la vista sencilla de la atención. */

@@ -847,12 +847,13 @@ function DashboardContent() {
 
   const { data: citasSinCerrarData } = useQuery({
     queryKey: ['citas', 'sin-cerrar', periodo, sede],
-    // Citas cuya FECHA cae dentro del periodo y siguen en un estado abierto.
-    // El backend filtra por fecha de la cita y por estado; usamos `count`.
+    // Citas del periodo que ya terminaron su horario y siguen abiertas (la
+    // misma definición de Atenciones › Por cerrar); usamos `count`.
     queryFn: () => agendaApi.citas.list({
       fecha_inicio__date__gte: rango.ini,
       fecha_inicio__date__lte: rango.fin,
       estado__in: 'pendiente,confirmada,en_espera,en_curso',
+      vencidas: '1',
       page_size: 1,
       ...(sede && { sede }),
     }),

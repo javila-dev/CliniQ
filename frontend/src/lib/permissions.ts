@@ -21,6 +21,7 @@ export const PERM = {
   AGENDA_CREAR_BLOQUEO:      'agenda.crear_bloqueo',
   AGENDA_APROBAR_BLOQUEO:    'agenda.aprobar_bloqueo',
   AGENDA_GESTIONAR_BLOQUEOS: 'agenda.bloqueos.gestionar',
+  AGENDA_POR_CERRAR_TODOS:   'agenda.por_cerrar.ver_todos',
 
   // Pacientes
   PACIENTES_VER:             'pacientes.ver',
@@ -208,7 +209,9 @@ export const canAccess = {
   dashboard: (_u: AuthUser | null | undefined) => true,
 
   atenciones: (u: AuthUser | null | undefined) =>
-    isProfesional(u) || isAdminOrSuperAdmin(u) || hasPermission(u, PERM.HISTORIA_NOTAS_CREAR),
+    isProfesional(u) || isAdminOrSuperAdmin(u) || hasPermission(u, PERM.HISTORIA_NOTAS_CREAR)
+    // Quien revisa lo que otros dejaron sin cerrar entra a Atenciones › Por cerrar.
+    || hasPermission(u, PERM.AGENDA_POR_CERRAR_TODOS),
 
   agenda: (u: AuthUser | null | undefined) =>
     hasPermission(u, PERM.AGENDA_VER),

@@ -4,6 +4,7 @@ import { useState, useEffect } from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { usePathname, useRouter } from 'next/navigation'
+import { usePorCerrarConteo } from '@/hooks/usePorCerrarConteo'
 import {
   LayoutDashboard,
   CalendarDays,
@@ -95,11 +96,12 @@ function allow(user: AuthUser | null, item: typeof NAV[keyof typeof NAV]): boole
 
 // La bandeja de autorizaciones de precio no va en el menú (lo recargaba): se entra
 // desde el aviso del dashboard y el botón de Cotizaciones.
-function buildNav(user: AuthUser | null): NavEntry[] {
+function buildNav(user: AuthUser | null, badges: Record<string, number> = {}): NavEntry[] {
   const n = NAV
   const vis = (item: typeof NAV[keyof typeof NAV]) => allow(user, item)
+  const conBadge = (item: NavItem): NavItem => (badges[item.href] ? { ...item, badge: badges[item.href] } : item)
 
-  const atencionItems: NavItem[] = [n.atenciones, n.agenda, n.pacientes, n.reportes].filter(vis)
+  const atencionItems: NavItem[] = [n.atenciones, n.agenda, n.pacientes, n.reportes].filter(vis).map(conBadge)
   const comercialItems: NavItem[] = [n.seguimiento, n.cotizaciones, n.ventas, n.catalogo, n.campanas].filter(vis)
   const insumosItems: NavItem[]  = [n.insumos, n.compras, n.proveedores].filter(vis)
   const finanzasItems: NavItem[] = [n.resultados, n.cobros, n.cartera].filter(vis)
@@ -231,7 +233,9 @@ function Sidebar({ onClose }: { onClose?: () => void }) {
   const router = useRouter()
   const pathname = usePathname()
 
-  const allEntries = buildNav(user)
+  // Atenciones lleva lo que espera en Por cerrar.
+  const { total: porCerrar } = usePorCerrarConteo()
+  const allEntries = buildNav(user, { '/atenciones': porCerrar })
   const showAyuda = canAccess.ayudaCentro(user)
   const collapseSections = countItems(allEntries) + (showAyuda ? 1 : 0) > COLLAPSE_THRESHOLD
 

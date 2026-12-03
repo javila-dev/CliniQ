@@ -265,3 +265,64 @@ export interface CitaAfectadaBloqueo {
   paciente: string
   fecha_inicio: string
 }
+
+// ── Atenciones › Por cerrar (/agenda/citas/por_cerrar/) ──
+
+export type GrupoPorCerrar = 'sin_cerrar' | 'falta_nota'
+/** sin_registro: pendiente o confirmada que ya pasó y nadie registró si vino. */
+export type SituacionPorCerrar = 'en_curso' | 'en_espera' | 'sin_registro' | 'nota_borrador' | 'sin_nota'
+export type AccionPorCerrar =
+  | 'terminar' | 'registrar' | 'solicitar_aprobacion' | 'completar_nota'
+  | 'no_asistio' | 'cancelar' | 'aprobar' | 'rechazar'
+
+export interface AprobacionCierreMora {
+  id: string
+  estado: 'pendiente' | 'aprobada' | 'rechazada'
+  solicitada_por: string
+  solicitada_en: string
+  decidida_por: string
+  motivo_rechazo: string
+  deuda: Partial<DeudaInfo>
+}
+
+export interface CitaPorCerrar {
+  id: string
+  grupo: GrupoPorCerrar
+  situacion: SituacionPorCerrar
+  estado: EstadoCita
+  fecha_inicio: string
+  fecha_fin: string
+  paciente_id: string
+  paciente: string
+  servicio: string
+  profesional_id: string
+  profesional: string
+  sede_id: string
+  sede: string
+  /** Mora que frena registrarla (solo en las que no se iniciaron). */
+  mora: DeudaInfo | null
+  aprobacion: AprobacionCierreMora | null
+  acciones: AccionPorCerrar[]
+}
+
+export interface ResumenPorCerrar {
+  profesional_id: string
+  profesional: string
+  sin_cerrar: number
+  falta_nota: number
+  mas_antigua: string
+}
+
+export interface PorCerrar {
+  puede_ver_todos: boolean
+  es_admin: boolean
+  total: number
+  limite: number
+  profesionales: ResumenPorCerrar[]
+  citas: CitaPorCerrar[]
+}
+
+export interface ConteoPorCerrar {
+  mias: number
+  aprobaciones: number
+}
