@@ -428,6 +428,8 @@ class ItemCotizacion(BaseModel):
         Cada bloque es ``{"nombre", "cantidad", "duracion_min"}``. La cantidad sale de las
         sesiones guardadas al aceptar, no del catálogo vigente.
         """
+        from apps.clinicas.duraciones import duracion_de_bloque
+
         seguimiento = self.tratamientos_paciente.order_by("created_at").first()
         if seguimiento is None:
             return None
@@ -437,7 +439,7 @@ class ItemCotizacion(BaseModel):
             entrada = por_tipo.setdefault(sesion.tipo_sesion_id, {"tipo": sesion.tipo_sesion, "cantidad": 0})
             entrada["cantidad"] += 1
         return [
-            {"nombre": e["tipo"].nombre, "cantidad": e["cantidad"], "duracion_min": e["tipo"].duracion_min}
+            {"nombre": e["tipo"].nombre, "cantidad": e["cantidad"], "duracion_min": duracion_de_bloque(e["tipo"])}
             for e in sorted(por_tipo.values(), key=lambda e: e["tipo"].orden)
         ]
 

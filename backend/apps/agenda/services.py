@@ -310,18 +310,14 @@ def horarios_disponibles(
 
 
 def duracion_de_sesion(sesion) -> tuple[int, str]:
-    """Duración y nombre de una sesión de tratamiento: la de su tipo de sesión, la
-    suma de los procedimientos del tipo o la de su procedimiento. (0, "") si no
-    se puede resolver."""
-    from django.db.models import Sum
+    """Duración y nombre de una sesión de tratamiento: la de su sesión del
+    catálogo (suma de sus procedimientos, en vivo, o la escrita a mano) o la de
+    su procedimiento. (0, "") si no se puede resolver."""
+    from apps.clinicas.duraciones import duracion_de_bloque
 
     tipo = sesion.tipo_sesion
     if tipo:
-        duracion = tipo.duracion_min or 0
-        if not duracion:
-            duracion = tipo.procedimientos.filter(activo=True).aggregate(
-                total=Sum("procedimiento__duracion_min")
-            )["total"] or 0
+        duracion = duracion_de_bloque(tipo)
         if duracion:
             return duracion, tipo.nombre
     if sesion.procedimiento_id:
@@ -332,7 +328,6 @@ def duracion_de_sesion(sesion) -> tuple[int, str]:
 def _resolver_duracion(servicio, item_cotizacion, duracion_min_explicito, sesion_ejecutada=None):
     """Resuelve duracion_min y servicio_nombre según la forma de la cita."""
     import logging
-    from django.db.models import Max, Sum
     logger = logging.getLogger(__name__)
 
     if servicio:
@@ -361,18 +356,10 @@ def _resolver_duracion(servicio, item_cotizacion, duracion_min_explicito, sesion
             if duracion:
                 return duracion, nombre
         if item_cotizacion.tratamiento_id:
-            tipos_qs = item_cotizacion.tratamiento.tipos_sesion.filter(es_compromiso=True, activo=True)
-            resultado = tipos_qs.aggregate(Max("duracion_min"))
-            duracion = resultado["duracion_min__max"] or 0
-            logger.debug("[_resolver_duracion] duracion desde tipos_sesion.duracion_min: %s", duracion)
-            if not duracion:
-                resultado_proc = (
-                    tipos_qs
-                    .annotate(duracion_procedimientos=Sum("procedimientos__procedimiento__duracion_min"))
-                    .aggregate(max_duracion_proc=Max("duracion_procedimientos"))
-                )
-                duracion = resultado_proc["max_duracion_proc"] or 0
-                logger.debug("[_resolver_duracion] duracion desde procedimientos del tipo_sesion: %s", duracion)
+            from apps.clinicas.duraciones import duracion_de_tratamiento
+
+            duracion = duracion_de_tratamiento(item_cotizacion.tratamiento)
+            logger.debug("[_resolver_duracion] duracion de la sesion mas larga del tratamiento: %s", duracion)
             if duracion:
                 return duracion, nombre
         if item_cotizacion.procedimiento_efectivo_id:
