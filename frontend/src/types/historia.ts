@@ -1,4 +1,5 @@
-export type TipoFoto = 'antes' | 'durante' | 'despues'
+// control: fotos fuera de una atención (evolución con fotos).
+export type TipoFoto = 'antes' | 'durante' | 'despues' | 'control'
 
 export type TipoAplicacion = 'equipo' | 'inyectable' | 'topico' | 'laser' | 'otro' | ''
 
@@ -195,11 +196,16 @@ export interface GaleriaFoto extends FotoClinica {
   cita: string | null
   cita_fecha: string | null
   servicio_nombre: string | null
+  /** Foto de una evolución (fuera de una atención): se agrupa aparte. */
+  es_evolucion: boolean
+  nota_fecha: string | null
+  nota_autor: string | null
+  nota_texto: string | null
 }
 
 export interface GaleriaResponse {
   total: number
-  por_tipo: { antes: number; durante: number; despues: number }
+  por_tipo: { antes: number; durante: number; despues: number; control: number }
   fotos: GaleriaFoto[]
 }
 

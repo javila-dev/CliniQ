@@ -342,6 +342,7 @@ def _build_notas(historia: HistoriaClinica, include_fotos: bool) -> list[dict]:
                 FotoClinica.TipoFoto.ANTES: "Antes",
                 FotoClinica.TipoFoto.DURANTE: "Durante",
                 FotoClinica.TipoFoto.DESPUES: "Después",
+                FotoClinica.TipoFoto.CONTROL: "Control",
             }
             for tipo_key, tipo_label in tipos_label.items():
                 fotos_tipo = [f for f in nota.fotos.all() if f.tipo == tipo_key]

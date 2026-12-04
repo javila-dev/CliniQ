@@ -82,6 +82,8 @@ function HistoriaContent({ params }: Props) {
   const { user } = useAuthStore()
   // El check "atiende pacientes" (o ser admin): evoluciones, antecedentes y exámenes.
   const atiende = hasPermission(user, PERM.HISTORIA_NOTAS_CREAR)
+  // Fotos fuera de una atención: van en una evolución (03/12/2026).
+  const subeFotos = atiende && hasPermission(user, PERM.HISTORIA_FOTOS_SUBIR)
 
   const TABS = ALL_TABS.filter((t) => (tabsActivos as Record<string, boolean>)[t.value] ?? true)
 
@@ -324,6 +326,7 @@ function HistoriaContent({ params }: Props) {
               historia={historia}
               notas={notas ?? []}
               puedeAgregarEvolucion={atiende}
+              puedeSubirFotos={subeFotos}
             />
           </TabsContent>
 
@@ -348,7 +351,7 @@ function HistoriaContent({ params }: Props) {
           </TabsContent>
 
           <TabsContent value="fotos" className="mt-0">
-            <TabFotos historia={historia} notas={notas ?? []} />
+            <TabFotos historia={historia} notas={notas ?? []} puedeAgregarEvolucion={subeFotos} />
           </TabsContent>
 
           <TabsContent value="zonas" className="mt-0">

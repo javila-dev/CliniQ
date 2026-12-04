@@ -35,6 +35,8 @@ export const PERM = {
   HISTORIA_VER:              'historia.ver',
   // Lo da el check "atiende pacientes" (User.es_profesional), no el rol.
   HISTORIA_NOTAS_CREAR:      'historia.notas.crear',
+  // También del check "atiende pacientes": fotos en la atención y en evoluciones.
+  HISTORIA_FOTOS_SUBIR:      'historia.fotos.subir',
   // El check "atiende pacientes" lo da; a otros roles (recepción) se lo asigna el admin.
   HISTORIA_EXAMENES_CARGAR:  'historia.examenes.cargar',
 

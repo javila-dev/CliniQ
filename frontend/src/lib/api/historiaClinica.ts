@@ -4,6 +4,7 @@ import type {
   HistoriaClinica,
   NotaClinica,
   FotoClinica,
+  TipoFoto,
   GaleriaResponse,
   AntecedentePaciente,
   AntecedentePacienteUpdate,
@@ -39,8 +40,23 @@ export const historiaClinicaApi = {
       return res.data
     },
     /** Evolución fuera de una atención: queda firmada y cerrada al guardarla. */
-    agregarEvolucion: async (id: string, texto: string): Promise<NotaClinica> => {
-      const res = await apiClient.post<NotaClinica>(`/historia-clinica/historias/${id}/evoluciones/`, { texto })
+    /** Evolución fuera de una atención; con fotos va en multipart y se guarda todo junto o nada. */
+    agregarEvolucion: async (
+      id: string,
+      texto: string,
+      fotos?: { archivos: File[]; tipo: TipoFoto; zona?: string },
+    ): Promise<NotaClinica> => {
+      const url = `/historia-clinica/historias/${id}/evoluciones/`
+      if (!fotos?.archivos.length) {
+        const res = await apiClient.post<NotaClinica>(url, { texto })
+        return res.data
+      }
+      const fd = new FormData()
+      fd.append('texto', texto)
+      fd.append('tipo', fotos.tipo)
+      if (fotos.zona) fd.append('zona', fotos.zona)
+      fotos.archivos.forEach((archivo) => fd.append('fotos', archivo))
+      const res = await apiClient.post<NotaClinica>(url, fd, { headers: { 'Content-Type': 'multipart/form-data' } })
       return res.data
     },
     galeria: async (id: string, params?: { zona?: string; tipo?: string; cita?: string }): Promise<GaleriaResponse> => {
