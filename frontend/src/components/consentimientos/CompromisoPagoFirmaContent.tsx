@@ -9,6 +9,7 @@ import { toast } from '@/hooks/use-toast'
 import { Button } from '@/components/ui/button'
 import { formatDateTime } from '@/lib/utils'
 import { urlFirmaDocumenso } from '@/lib/documenso'
+import { useComprobacionAutomatica } from '@/hooks/useComprobacionAutomatica'
 import { PanelQrFirma } from '@/components/shared/PanelQrFirma'
 
 // Segundos de espera antes de ofrecer el botón para comprobar el estado en Documenso.
@@ -73,6 +74,15 @@ export function CompromisoPagoFirmaContent({ consentimientoId, initialSigningTok
     const t = setTimeout(() => setPuedeComprobar(true), SEGUNDOS_PARA_COMPROBAR * 1000)
     return () => clearTimeout(t)
   }, [modo, firmado])
+
+  // Mientras espera el link o el QR, consulta Documenso sola: en producción el
+  // webhook no siempre marca la firma y la pantalla se quedaba esperando hasta
+  // pulsar "comprobar". El efecto de arriba reacciona cuando llega 'firmado'.
+  useComprobacionAutomatica(modo === 'enviado' && !firmado, async () => {
+    if (comprobando) return
+    const c = await consentimientosApi.verificarFirmaDocumenso(consentimientoId)
+    queryClient.setQueryData(['consentimiento', consentimientoId], c)
+  })
 
   async function handleComprobarEnDocumenso() {
     setComprobando(true)

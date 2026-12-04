@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { ElegirMetodoFirma } from '@/components/shared/ElegirMetodoFirma'
 import { PanelQrFirma } from '@/components/shared/PanelQrFirma'
 import { urlFirmaDocumenso } from '@/lib/documenso'
+import { useComprobacionAutomatica } from '@/hooks/useComprobacionAutomatica'
 import type { Cita } from '@/types/agenda'
 
 // Segundos que esperamos a que llegue el aviso automático antes de ofrecer el
@@ -87,6 +88,16 @@ export function FirmaAsistenciaContent({
     const t = setTimeout(() => setPuedeComprobar(true), SEGUNDOS_PARA_COMPROBAR * 1000)
     return () => clearTimeout(t)
   }, [linkInfo, firmada, rechazada])
+
+  // Mientras espera el link o el QR, consulta Documenso sola: no depende de que
+  // llegue el webhook. El resultado entra por `estadoActual` (el padre guarda la cita).
+  useComprobacionAutomatica(
+    Boolean(linkInfo) && !firmada && !rechazada && Boolean(onComprobarEnDocumenso),
+    async () => {
+      if (comprobando || !onComprobarEnDocumenso) return
+      await onComprobarEnDocumenso()
+    },
+  )
 
   // El polling del wizard refresca `estadoActual`: reaccionamos a lo que ya llegó.
   useEffect(() => {

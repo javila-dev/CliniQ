@@ -5,6 +5,7 @@ import { Check, Copy, Loader2, RefreshCw, Smartphone } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/hooks/use-toast'
 import { PanelQrFirma } from '@/components/shared/PanelQrFirma'
+import { useComprobacionAutomatica } from '@/hooks/useComprobacionAutomatica'
 
 // Segundos que esperamos a que llegue el aviso automático antes de ofrecer el
 // botón para comprobar el estado directamente contra Documenso.
@@ -27,8 +28,9 @@ interface Props {
   onElegirOtro: () => void
 }
 
-/** Pantalla de espera tras enviar el link de firma por WhatsApp: el padre detecta la firma
- *  (polling del estado) y este componente ofrece el respaldo manual contra Documenso. */
+/** Pantalla de espera tras enviar el link de firma por WhatsApp o mostrar el QR: el padre
+ *  detecta la firma (polling del estado) y este componente consulta Documenso cada pocos
+ *  segundos, con el botón de "comprobar ahora" como respaldo manual. */
 export function EsperaFirmaLink({ linkInfo, onComprobar, onElegirOtro }: Props) {
   const [copiado, setCopiado] = useState(false)
   const [comprobando, setComprobando] = useState(false)
@@ -39,6 +41,15 @@ export function EsperaFirmaLink({ linkInfo, onComprobar, onElegirOtro }: Props) 
     const t = setTimeout(() => setPuedeComprobar(true), SEGUNDOS_PARA_COMPROBAR * 1000)
     return () => clearTimeout(t)
   }, [linkInfo])
+
+  // Consulta Documenso sola mientras espera: no depende de que llegue el webhook.
+  useComprobacionAutomatica(true, async () => {
+    if (comprobando) return
+    const firmado = await onComprobar()
+    if (firmado === 'rechazado') {
+      toast.error('El paciente rechazó el documento', 'Habla con él y, si está de acuerdo, genera uno nuevo.')
+    }
+  })
 
   async function copiarLink() {
     if (!linkInfo.signing_url) return
