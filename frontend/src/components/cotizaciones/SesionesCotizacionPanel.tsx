@@ -3,19 +3,20 @@
 import Link from 'next/link'
 import { useMemo, useState } from 'react'
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
-import { CalendarDays, CheckCircle2, Clock, XCircle, AlertCircle, Download, Loader2, CalendarPlus, ChevronDown, ChevronRight, History } from 'lucide-react'
+import { CalendarDays, CheckCircle2, Clock, XCircle, AlertCircle, Download, Loader2, CalendarPlus, ChevronRight, History } from 'lucide-react'
 import { cotizacionesApi } from '@/lib/api/cotizaciones'
 import { protocolosApi } from '@/lib/api/protocolos'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { NuevaCitaModal } from '@/components/agenda/NuevaCitaModal'
 import { SesionTimeline } from './SesionTimeline'
 import { formatDateTime } from '@/lib/utils'
 import { mensajeDeError } from '@/lib/errores'
 import { toast } from '@/hooks/use-toast'
-import type { HistorialSesion, RitmoPaquete, TipoItemCotizacion } from '@/types/cotizaciones'
+import type { HistorialSesion, ItemSesiones, RitmoPaquete, TipoItemCotizacion } from '@/types/cotizaciones'
 import type { BusquedaPaciente } from '@/types/pacientes'
 import type { GrupoSesiones, SesionEjecutada } from '@/types/protocolos'
 
@@ -180,12 +181,164 @@ function SesionRow({
   )
 }
 
+/** Encabezado del ítem (nombre, tipo, avance y ritmo): en la tarjeta y en el modal. */
+function ItemResumen({ item }: { item: ItemSesiones }) {
+  const usadas = item.num_citas - item.citas_restantes
+  const pct = item.num_citas > 0 ? Math.round((usadas / item.num_citas) * 100) : 0
+  return (
+    <>
+      <div className="flex items-start justify-between gap-2">
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <p className="text-sm font-medium">{item.descripcion}</p>
+            {item.tipo && item.tipo !== 'libre' && (
+              <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded shrink-0 ${
+                item.tipo === 'tratamiento'
+                  ? 'bg-violet-100 text-violet-700'
+                  : 'bg-blue-100 text-blue-700'
+              }`}>
+                {item.tipo === 'tratamiento' ? 'Tratamiento' : 'Procedimiento'}
+              </span>
+            )}
+            {item.es_obsequio && <ObsequioBadge />}
+          </div>
+          {item.periodicidad && (
+            <p className="text-xs text-muted-foreground">{item.periodicidad}</p>
+          )}
+          {(item.sesiones_obsequio ?? 0) > 0 && (
+            <p className="text-xs text-amber-700">
+              Incluye {item.sesiones_obsequio} {item.sesiones_obsequio === 1 ? 'sesión' : 'sesiones'} de obsequio
+            </p>
+          )}
+        </div>
+        <div className="text-right shrink-0">
+          <p className="text-xs font-semibold tabular-nums">{usadas}/{item.num_citas}</p>
+          <p className="text-xs text-muted-foreground">{item.citas_restantes} restantes</p>
+        </div>
+      </div>
+
+      <div className="space-y-1">
+        <div className="w-full h-2 rounded-full bg-muted overflow-hidden">
+          <div
+            className="h-full rounded-full bg-primary transition-all duration-300"
+            style={{ width: `${pct}%` }}
+          />
+        </div>
+        <div className="flex justify-between text-[11px] text-muted-foreground">
+          <span>{item.citas_completadas} completadas · {item.citas_agendadas} agendadas</span>
+          <span>{pct}%</span>
+        </div>
+      </div>
+
+      {item.ritmo && <RitmoLinea ritmo={item.ritmo} />}
+    </>
+  )
+}
+
+type FiltroSesiones = 'todas' | 'por_agendar' | 'agendadas' | 'realizadas' | 'otras'
+
+const ESTADOS_AGENDADA = new Set(['pendiente', 'confirmada', 'en_espera', 'en_curso'])
+
+function filtroDeFila(fila: SesionFila): Exclude<FiltroSesiones, 'todas'> {
+  if (fila.agendable) return 'por_agendar'
+  if (fila.citaEstado === 'completada') return 'realizadas'
+  if (fila.citaEstado && ESTADOS_AGENDADA.has(fila.citaEstado)) return 'agendadas'
+  return 'otras'
+}
+
+const FILTROS: { valor: FiltroSesiones; label: string }[] = [
+  { valor: 'todas', label: 'Todas' },
+  { valor: 'por_agendar', label: 'Por agendar' },
+  { valor: 'agendadas', label: 'Agendadas' },
+  { valor: 'realizadas', label: 'Realizadas' },
+  { valor: 'otras', label: 'No asistió / sin agendar' },
+]
+
+/** Lista completa de sesiones de un ítem, con filtro por estado y scroll propio. */
+function ListaSesionesModal({
+  item,
+  filas,
+  filtro,
+  onFiltro,
+  historialByCita,
+  historialAbierto,
+  onToggleHistorial,
+  onAgendar,
+}: {
+  item: ItemSesiones
+  filas: SesionFila[]
+  filtro: FiltroSesiones
+  onFiltro: (f: FiltroSesiones) => void
+  historialByCita: Map<string, HistorialSesion>
+  historialAbierto: Set<string>
+  onToggleHistorial: (citaId: string) => void
+  onAgendar: (sesionEjecutadaId: string | null) => void
+}) {
+  const conteo = useMemo(() => {
+    const c: Record<FiltroSesiones, number> = { todas: filas.length, por_agendar: 0, agendadas: 0, realizadas: 0, otras: 0 }
+    for (const f of filas) c[filtroDeFila(f)] += 1
+    return c
+  }, [filas])
+  // Si el filtro elegido se queda sin sesiones (p. ej. se agendó la última), vuelve a Todas.
+  const activo = conteo[filtro] > 0 ? filtro : 'todas'
+  const visibles = activo === 'todas' ? filas : filas.filter((f) => filtroDeFila(f) === activo)
+
+  return (
+    <>
+      <DialogHeader className="space-y-3 border-b px-6 pt-6 pb-4 text-left">
+        <DialogTitle className="text-base flex items-center gap-2 pr-6">
+          <CalendarDays className="h-4 w-4 text-muted-foreground" />
+          Sesiones de la venta
+        </DialogTitle>
+        <DialogDescription className="sr-only">
+          Lista de sesiones de {item.descripcion}, con su estado y la opción de agendar las que faltan.
+        </DialogDescription>
+        <div className="space-y-3">
+          <ItemResumen item={item} />
+        </div>
+        <div className="flex flex-wrap gap-1.5 pt-1" role="tablist" aria-label="Filtrar sesiones">
+          {FILTROS.filter((f) => f.valor === 'todas' || conteo[f.valor] > 0).map((f) => (
+            <button
+              key={f.valor}
+              type="button"
+              role="tab"
+              aria-selected={activo === f.valor}
+              onClick={() => onFiltro(f.valor)}
+              className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                activo === f.valor
+                  ? 'border-primary bg-primary text-primary-foreground'
+                  : 'border-border text-muted-foreground hover:bg-muted/60'
+              }`}
+            >
+              {f.label} <span className="tabular-nums opacity-80">{conteo[f.valor]}</span>
+            </button>
+          ))}
+        </div>
+      </DialogHeader>
+      <div className="min-h-0 flex-1 overflow-y-auto divide-y text-sm">
+        {visibles.map((fila) => (
+          <SesionRow
+            key={fila.key}
+            fila={fila}
+            historial={fila.citaId ? historialByCita.get(fila.citaId) : undefined}
+            historialAbierto={!!fila.citaId && historialAbierto.has(fila.citaId)}
+            onToggleHistorial={() => { if (fila.citaId) onToggleHistorial(fila.citaId) }}
+            onAgendar={onAgendar}
+          />
+        ))}
+      </div>
+    </>
+  )
+}
+
 export function SesionesCotizacionPanel({ cotizacionId, pacienteId, sedeId }: SesionesCotizacionPanelProps) {
   const queryClient = useQueryClient()
   const [descargando, setDescargando] = useState(false)
-  // Ítems cuya lista de sesiones está desplegada. Colapsada por defecto: una
-  // cotización puede tener muchas sesiones y todas abiertas satura la pantalla.
-  const [expandidos, setExpandidos] = useState<Set<string>>(new Set())
+  // Ítem cuya lista de sesiones está abierta en el modal. La lista va en un
+  // modal y no desplegada en la tarjeta: con muchas sesiones estiraba la fila
+  // de tarjetas del detalle de la venta.
+  const [listaItemId, setListaItemId] = useState<string | null>(null)
+  const [filtro, setFiltro] = useState<FiltroSesiones>('todas')
   const [modal, setModal] = useState<{
     itemId: string
     itemTipo: TipoItemCotizacion
@@ -292,13 +445,9 @@ export function SesionesCotizacionPanel({ cotizacionId, pacienteId, sedeId }: Se
     queryClient.invalidateQueries({ queryKey: ['tratamiento-detalle-panel'] })
   }
 
-  function toggleItem(itemId: string) {
-    setExpandidos((prev) => {
-      const next = new Set(prev)
-      if (next.has(itemId)) next.delete(itemId)
-      else next.add(itemId)
-      return next
-    })
+  function abrirLista(itemId: string) {
+    setFiltro('todas')
+    setListaItemId(itemId)
   }
 
   if (isLoading) {
@@ -333,6 +482,28 @@ export function SesionesCotizacionPanel({ cotizacionId, pacienteId, sedeId }: Se
 
   if (!data?.items.length) return null
 
+  // Venta terminada: las sesiones que faltaban quedan sin agendar.
+  const terminada = !!data.terminada
+  const vistas = data.items.map((item) => {
+    const tratId = tratIdByItem.get(item.item_id)
+    const grupos = tratId ? gruposByTratId.get(tratId) : undefined
+    const filas: SesionFila[] = (grupos
+      ? construirFilasTipadas(grupos, item.citas, item.num_citas)
+      : construirFilasOrdinales(item.descripcion, item.num_citas, item.citas)
+    ).map((f) => (terminada ? { ...f, agendable: false } : f))
+    return { item, filas, porAgendar: filas.filter((f) => f.agendable) }
+  })
+
+  function abrirAgenda(item: ItemSesiones, sesionEjecutadaId: string | null) {
+    setModal({
+      itemId: item.item_id,
+      itemTipo: (item.tipo ?? 'libre') as TipoItemCotizacion,
+      sesionEjecutadaId,
+    })
+  }
+
+  const vistaLista = listaItemId ? vistas.find((v) => v.item.item_id === listaItemId) : undefined
+
   return (
     <>
       <Card>
@@ -358,77 +529,12 @@ export function SesionesCotizacionPanel({ cotizacionId, pacienteId, sedeId }: Se
           </div>
         </CardHeader>
         <CardContent className="space-y-5">
-          {data.items.map((item) => {
-            const usadas = item.num_citas - item.citas_restantes
-            const pct = item.num_citas > 0 ? Math.round((usadas / item.num_citas) * 100) : 0
-
-            const tratId = tratIdByItem.get(item.item_id)
-            const grupos = tratId ? gruposByTratId.get(tratId) : undefined
-
-            const filas: SesionFila[] = grupos
-              ? construirFilasTipadas(grupos, item.citas, item.num_citas)
-              : construirFilasOrdinales(item.descripcion, item.num_citas, item.citas)
-
-            const abierto = expandidos.has(item.item_id)
-            // Venta terminada: las sesiones que faltaban quedan sin agendar.
-            const terminada = !!data.terminada
-            const porAgendar = terminada ? [] : filas.filter((f) => f.agendable)
+          {vistas.map(({ item, filas, porAgendar }) => {
             const proxima = porAgendar[0]
-            const abrirAgenda = (sesionEjecutadaId: string | null) =>
-              setModal({
-                itemId: item.item_id,
-                itemTipo: (item.tipo ?? 'libre') as TipoItemCotizacion,
-                sesionEjecutadaId,
-              })
 
             return (
               <div key={item.item_id} className="space-y-3">
-                {/* Header del ítem */}
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 flex-wrap">
-                      <p className="text-sm font-medium">{item.descripcion}</p>
-                      {item.tipo && item.tipo !== 'libre' && (
-                        <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded shrink-0 ${
-                          item.tipo === 'tratamiento'
-                            ? 'bg-violet-100 text-violet-700'
-                            : 'bg-blue-100 text-blue-700'
-                        }`}>
-                          {item.tipo === 'tratamiento' ? 'Tratamiento' : 'Procedimiento'}
-                        </span>
-                      )}
-                      {item.es_obsequio && <ObsequioBadge />}
-                    </div>
-                    {item.periodicidad && (
-                      <p className="text-xs text-muted-foreground">{item.periodicidad}</p>
-                    )}
-                    {(item.sesiones_obsequio ?? 0) > 0 && (
-                      <p className="text-xs text-amber-700">
-                        Incluye {item.sesiones_obsequio} {item.sesiones_obsequio === 1 ? 'sesión' : 'sesiones'} de obsequio
-                      </p>
-                    )}
-                  </div>
-                  <div className="text-right shrink-0">
-                    <p className="text-xs font-semibold tabular-nums">{usadas}/{item.num_citas}</p>
-                    <p className="text-xs text-muted-foreground">{item.citas_restantes} restantes</p>
-                  </div>
-                </div>
-
-                {/* Barra de progreso */}
-                <div className="space-y-1">
-                  <div className="w-full h-2 rounded-full bg-muted overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-primary transition-all duration-300"
-                      style={{ width: `${pct}%` }}
-                    />
-                  </div>
-                  <div className="flex justify-between text-[11px] text-muted-foreground">
-                    <span>{item.citas_completadas} completadas · {item.citas_agendadas} agendadas</span>
-                    <span>{pct}%</span>
-                  </div>
-                </div>
-
-                {item.ritmo && <RitmoLinea ritmo={item.ritmo} />}
+                <ItemResumen item={item} />
 
                 {/* Próxima sesión por agendar: visible sin desplegar la lista */}
                 {proxima ? (
@@ -450,7 +556,7 @@ export function SesionesCotizacionPanel({ cotizacionId, pacienteId, sedeId }: Se
                     <Button
                       size="sm"
                       className="shrink-0 shadow-sm"
-                      onClick={() => abrirAgenda(proxima.sesionEjecutadaId ?? null)}
+                      onClick={() => abrirAgenda(item, proxima.sesionEjecutadaId ?? null)}
                     >
                       <CalendarPlus className="h-3.5 w-3.5 mr-1.5" />
                       Agendar
@@ -467,43 +573,42 @@ export function SesionesCotizacionPanel({ cotizacionId, pacienteId, sedeId }: Se
                   </p>
                 ) : null}
 
-                {/* Lista de sesiones individuales (desplegable) */}
+                {/* Lista de sesiones individuales: se trabaja en un modal */}
                 {filas.length > 0 && (
-                  <div className="rounded-md border">
-                    <button
-                      type="button"
-                      onClick={() => toggleItem(item.item_id)}
-                      className="w-full flex items-center justify-between gap-2 px-3 py-2 text-left hover:bg-muted/40 transition-colors"
-                      aria-expanded={abierto}
-                    >
-                      <span className="text-xs font-medium text-muted-foreground">
-                        {abierto ? 'Ocultar' : 'Ver'} {filas.length} {filas.length === 1 ? 'sesión' : 'sesiones'}
-                      </span>
-                      {abierto
-                        ? <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />
-                        : <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />}
-                    </button>
-                    {abierto && (
-                      <div className="divide-y border-t text-sm">
-                        {filas.map((fila) => (
-                          <SesionRow
-                            key={fila.key}
-                            fila={terminada ? { ...fila, agendable: false } : fila}
-                            historial={fila.citaId ? historialByCita.get(fila.citaId) : undefined}
-                            historialAbierto={!!fila.citaId && historialAbierto.has(fila.citaId)}
-                            onToggleHistorial={() => { if (fila.citaId) toggleHistorial(fila.citaId) }}
-                            onAgendar={abrirAgenda}
-                          />
-                        ))}
-                      </div>
-                    )}
-                  </div>
+                  <button
+                    type="button"
+                    onClick={() => abrirLista(item.item_id)}
+                    className="w-full flex items-center justify-between gap-2 rounded-md border px-3 py-2 text-left hover:bg-muted/40 transition-colors"
+                    aria-haspopup="dialog"
+                  >
+                    <span className="text-xs font-medium text-muted-foreground">
+                      Ver {filas.length} {filas.length === 1 ? 'sesión' : 'sesiones'}
+                    </span>
+                    <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                  </button>
                 )}
               </div>
             )
           })}
         </CardContent>
       </Card>
+
+      <Dialog open={!!vistaLista} onOpenChange={(o) => { if (!o) setListaItemId(null) }}>
+        <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col gap-0 p-0 overflow-hidden">
+          {vistaLista && (
+            <ListaSesionesModal
+              item={vistaLista.item}
+              filas={vistaLista.filas}
+              filtro={filtro}
+              onFiltro={setFiltro}
+              historialByCita={historialByCita}
+              historialAbierto={historialAbierto}
+              onToggleHistorial={toggleHistorial}
+              onAgendar={(sesionEjecutadaId) => abrirAgenda(vistaLista.item, sesionEjecutadaId)}
+            />
+          )}
+        </DialogContent>
+      </Dialog>
 
       <NuevaCitaModal
         open={modal !== null}
