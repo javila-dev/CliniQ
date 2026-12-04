@@ -35,6 +35,7 @@ from apps.historia_clinica.models import (
 from apps.historia_clinica.serializers import (
     AgregarArchivosExamenSerializer,
     AnotacionZonaSerializer,
+    ArchivoFotoClinicaSerializer,
     ConsentimientoInformadoSerializer,
     ConsumoInsumoSerializer,
     FotoClinicaSerializer,
@@ -204,6 +205,7 @@ def normalize_error_response(detail):
 
 
 LARGO_MAXIMO_EVOLUCION = 5000
+MAXIMO_FOTOS_EVOLUCION = 10
 
 
 class HistoriaClinicaViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.UpdateModelMixin, GenericViewSet):
@@ -290,22 +292,70 @@ class HistoriaClinicaViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, m
         teléfono): una nota sin cita ni cotización, firmada por quien la escribe y
         cerrada desde que se guarda. No se edita: un error se corrige con otra
         evolución. La escribe cualquiera con permiso de crear notas, de cualquier
-        paciente de su clínica (decisión del 28/10/2026)."""
+        paciente de su clínica (decisión del 28/10/2026).
+
+        Puede llevar fotos (multipart, campo "fotos" repetido): las de control o
+        las que manda la paciente, y las que se olvidaron en una atención ya
+        cerrada (la nota cerrada no se toca). El texto sigue siendo obligatorio:
+        dice qué son las fotos. Nota y fotos se guardan juntas o nada."""
         historia = self.get_object()
         texto = str(request.data.get("texto") or "").strip()
         if not texto:
             raise serializers.ValidationError({"texto": "Escribe la evolución."})
         if len(texto) > LARGO_MAXIMO_EVOLUCION:
             raise serializers.ValidationError({"texto": f"La evolución no puede pasar de {LARGO_MAXIMO_EVOLUCION} caracteres."})
-        nota = NotaClinica.objects.create(
-            historia=historia,
-            estado=NotaClinica.EstadoNota.COMPLETADA,
-            motivo_consulta=texto,
-            firmada_por=request.user,
-            firmada_en=timezone.now(),
-            zonas_inicializadas=True,
-        )
-        registrar_accion(request, "nota.evolucion", nota, {"historia_id": str(historia.id)})
+
+        archivos = request.FILES.getlist("fotos") if hasattr(request, "FILES") else []
+        fotos = []
+        tipo = FotoClinica.TipoFoto.CONTROL
+        zona = ""
+        if archivos:
+            if not user_has_permission(request.user, "historia.fotos.subir", request=request):
+                raise PermissionDenied("No tienes permiso para subir fotos.")
+            if len(archivos) > MAXIMO_FOTOS_EVOLUCION:
+                raise serializers.ValidationError({"fotos": f"Máximo {MAXIMO_FOTOS_EVOLUCION} fotos por evolución."})
+            tipo = str(request.data.get("tipo") or FotoClinica.TipoFoto.CONTROL)
+            if tipo not in FotoClinica.TipoFoto.values:
+                raise serializers.ValidationError({"tipo": "Tipo de foto no válido."})
+            zona = str(request.data.get("zona") or "").strip()[:100]
+            errores = []
+            for numero, archivo in enumerate(archivos, start=1):
+                validador = ArchivoFotoClinicaSerializer(data={"archivo": archivo})
+                if validador.is_valid():
+                    fotos.append(validador.validated_data["archivo"])
+                else:
+                    motivo = " ".join(str(e) for e in validador.errors.get("archivo", []))
+                    errores.append(f"Foto {numero} ({archivo.name}): {motivo}")
+            if errores:
+                raise serializers.ValidationError({"fotos": errores})
+
+        creadas = []
+        try:
+            with transaction.atomic():
+                nota = NotaClinica.objects.create(
+                    historia=historia,
+                    estado=NotaClinica.EstadoNota.COMPLETADA,
+                    motivo_consulta=texto,
+                    firmada_por=request.user,
+                    firmada_en=timezone.now(),
+                    zonas_inicializadas=True,
+                )
+                for archivo in fotos:
+                    foto = FotoClinica(nota=nota, tipo=tipo, archivo=archivo, zona=zona)
+                    creadas.append(foto)
+                    foto.save()
+        except Exception:
+            # La base vuelve atrás sola; los archivos ya subidos al storage no.
+            for foto in creadas:
+                if foto.archivo and getattr(foto.archivo, "_committed", False):
+                    try:
+                        foto.archivo.storage.delete(foto.archivo.name)
+                    except Exception:
+                        logger.warning("No se pudo borrar la foto huérfana %s", foto.archivo.name)
+            raise
+
+        registrar_accion(request, "nota.evolucion", nota, {"historia_id": str(historia.id), "fotos": len(creadas)})
+        nota = NotaClinica.objects.prefetch_related("fotos").select_related("firmada_por").get(pk=nota.pk)
         return Response(NotaClinicaSerializer(nota, context={"request": request}).data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=["get"], url_path="galeria")
@@ -313,7 +363,7 @@ class HistoriaClinicaViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, m
         historia = self.get_object()
         fotos = (
             FotoClinica.objects.filter(nota__historia=historia)
-            .select_related("nota", "nota__cita", "nota__cita__servicio")
+            .select_related("nota", "nota__cita", "nota__cita__servicio", "nota__firmada_por")
             .order_by("-created_at")
         )
 
@@ -336,6 +386,9 @@ class HistoriaClinicaViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, m
             servicio_nombre = None
             if foto.nota.cita_id and foto.nota.cita.servicio_id:
                 servicio_nombre = foto.nota.cita.servicio.nombre
+            # Cada evolución con fotos se agrupa aparte en la galería, con su
+            # fecha, su autor y lo que dice (qué son las fotos).
+            es_evolucion = not foto.nota.cita_id and not foto.nota.cotizacion_id
             payload.append(
                 {
                     "id": str(foto.id),
@@ -343,6 +396,12 @@ class HistoriaClinicaViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, m
                     "cita": str(foto.nota.cita_id) if foto.nota.cita_id else None,
                     "cita_fecha": foto.nota.cita.fecha_inicio if foto.nota.cita_id else None,
                     "servicio_nombre": servicio_nombre,
+                    "es_evolucion": es_evolucion,
+                    "nota_fecha": foto.nota.firmada_en if es_evolucion else None,
+                    "nota_autor": (
+                        foto.nota.firmada_por.nombre_completo if es_evolucion and foto.nota.firmada_por_id else None
+                    ),
+                    "nota_texto": foto.nota.motivo_consulta if es_evolucion else None,
                     "tipo": foto.tipo,
                     "zona": foto.zona,
                     "descripcion": foto.descripcion,
@@ -358,6 +417,7 @@ class HistoriaClinicaViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, m
                     "antes": por_tipo.get(FotoClinica.TipoFoto.ANTES, 0),
                     "durante": por_tipo.get(FotoClinica.TipoFoto.DURANTE, 0),
                     "despues": por_tipo.get(FotoClinica.TipoFoto.DESPUES, 0),
+                    "control": por_tipo.get(FotoClinica.TipoFoto.CONTROL, 0),
                 },
                 "fotos": payload,
             },

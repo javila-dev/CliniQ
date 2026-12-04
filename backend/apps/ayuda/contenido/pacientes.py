@@ -182,6 +182,19 @@ Una nota está **en borrador** mientras la atención sigue abierta, y pasa a
 **completada** al cerrarla. Mientras esté en borrador puedes seguir editándola;
 después queda como registro del acto clínico.
 
+## Evoluciones fuera de una atención
+
+No todo pasa dentro de una cita: una llamada de control, un mensaje de la
+paciente o unas fotos que envió después de la sesión. Para eso está el botón
+**Agregar evolución** en la pestaña **Motivo de consulta** de la historia.
+
+- Escribes qué pasó y, si hace falta, adjuntas **fotos** (hasta 10).
+- Al guardar queda **firmada** con tu nombre, la fecha y la hora, y **cerrada**:
+  no se edita ni se le quitan fotos. Si hay un error, agrega otra evolución
+  que lo aclare.
+- La puede escribir quien tiene el check **Atiende pacientes** o un
+  administrador.
+
 ## Las pestañas
 
 La historia se navega por pestañas y **cada clínica elige cuáles usar**, en
@@ -196,7 +209,7 @@ Configuración → Historia clínica:
 | **Exámenes** | Resultados de laboratorio o imágenes, con su archivo adjunto |
 | **Plan de manejo** | Conducta e indicaciones |
 | **Órdenes médicas** | Órdenes generadas, con su plantilla y su firma |
-| **Fotos** | Registro fotográfico de antes, durante y después |
+| **Fotos** | Registro fotográfico de antes, durante y después, y las fotos de control fuera de una atención |
 | **Zonas** | Zonas del cuerpo tratadas y su parametrización |
 
 Además, en Configuración → Pantalla de atención se elige por separado qué
@@ -284,9 +297,9 @@ editarlos.
         "slug": "fotos-clinicas-y-evolucion",
         "categoria": "pacientes",
         "titulo": "Fotos clínicas y evolución",
-        "resumen": "Cómo cargar fotos de antes, durante y después, cómo se organizan por zona y qué cuidados hay que tener con la imagen del paciente.",
+        "resumen": "Cómo cargar fotos de antes, durante y después, fotos fuera de una atención, cómo se organizan y qué cuidados hay que tener con la imagen del paciente.",
         "area": "pacientes",
-        "keywords": "fotos, imágenes, antes y después, evolución, galería, registro fotográfico, zona",
+        "keywords": "fotos, imágenes, antes y después, evolución, galería, registro fotográfico, zona, fotos sin cita, fotos fuera de atención, fotos olvidadas, control",
         "destacado": False,
         "contenido": """
 El registro fotográfico es lo que permite mostrar resultados y sostener una
@@ -294,8 +307,7 @@ discusión clínica sobre la evolución de un tratamiento.
 
 ## Cómo se cargan
 
-Desde la pestaña **Fotos**, durante la atención o después, en la historia
-clínica. Cada foto se guarda con:
+En la atención, desde su pestaña **Fotos**. Cada foto se guarda con:
 
 - **Tipo**: antes, durante o después.
 - **Zona** del cuerpo a la que corresponde.
@@ -304,6 +316,24 @@ clínica. Cada foto se guarda con:
 
 Como cada foto queda ligada a una nota clínica, la galería del paciente se puede
 recorrer en orden cronológico y comparar la misma zona en distintas sesiones.
+
+## Fotos fuera de una atención
+
+Para fotos que no son de una sesión (las que envía la paciente, un control a
+los 15 días), en la historia clínica usa **Agregar fotos** en la pestaña
+**Fotos**, o **Agregar evolución** en **Motivo de consulta**. En los dos casos
+se crea una **evolución con fotos**:
+
+- Escribes qué son las fotos; el texto es obligatorio.
+- El tipo por defecto es **Control**; puedes cambiarlo a antes, durante o
+  después.
+- Queda firmada por quien la sube y cerrada: no se edita y sus fotos no se
+  borran.
+- En la galería aparece aparte, como **Evolución**, con su fecha y su autor.
+  También sale en el PDF de la historia.
+
+Si se te olvidó subir fotos en una atención que ya cerraste, súbelas así y di
+en el texto de qué atención son. La nota de esa atención no se modifica.
 
 ## Cómo tomar fotos que sirvan
 
@@ -327,10 +357,10 @@ Las fotos clínicas son datos sensibles del paciente:
 - Para usarlas en redes o publicidad necesitas una autorización específica del
   paciente para ese uso, distinta de la autorización de tratamiento de datos.
 
-## Foto de control
+## Foto de identidad
 
-Aparte de las fotos clínicas, la ficha del paciente puede tener una **foto de
-control** de identidad. Se usa para reconocer al paciente en recepción y, si la
+Aparte de las fotos clínicas (y del tipo **Control** de arriba), la ficha del
+paciente puede tener una **foto de control** de identidad. Se usa para reconocer al paciente en recepción y, si la
 clínica activó la verificación facial, para confirmar su identidad al iniciar la
 atención.
 

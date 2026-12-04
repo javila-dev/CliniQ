@@ -142,6 +142,9 @@ class FotoClinica(BaseModel):
         ANTES = "antes", "Antes"
         DURANTE = "durante", "Durante"
         DESPUES = "despues", "Despues"
+        # Fuera de una atención (evolución con fotos): una foto de control o que
+        # mandó la paciente no es de antes, durante ni después de nada.
+        CONTROL = "control", "Control"
 
     nota = models.ForeignKey(
         NotaClinica,

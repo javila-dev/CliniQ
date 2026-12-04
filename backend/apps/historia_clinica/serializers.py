@@ -63,12 +63,26 @@ class FotoClinicaSerializer(AcotadoAClinicaMixin, serializers.ModelSerializer):
         return generar_url_firmada_storage(obj.archivo)
 
     def validate_archivo(self, archivo):
-        # Antes se aceptaba cualquier archivo de cualquier tamaño.
-        if archivo.size > MAX_FOTO_CLINICA:
-            raise serializers.ValidationError("La foto no puede superar 15 MB.")
-        if not tipo_permitido(archivo, TIPOS_FOTO_CLINICA):
-            raise serializers.ValidationError("Solo se permiten fotos JPG, PNG, WebP o HEIC.")
-        return archivo
+        return validar_foto_clinica(archivo)
+
+
+def validar_foto_clinica(archivo):
+    # Antes se aceptaba cualquier archivo de cualquier tamaño.
+    if archivo.size > MAX_FOTO_CLINICA:
+        raise serializers.ValidationError("La foto no puede superar 15 MB.")
+    if not tipo_permitido(archivo, TIPOS_FOTO_CLINICA):
+        raise serializers.ValidationError("Solo se permiten fotos JPG, PNG, WebP o HEIC.")
+    return archivo
+
+
+class ArchivoFotoClinicaSerializer(serializers.Serializer):
+    """Una foto sin nota todavía: la evolución valida todas sus fotos (HEIC a
+    JPEG, tamaño, formato) antes de crear la nota, para no dejar una a medias."""
+
+    archivo = FotoClinicaArchivoField()
+
+    def validate_archivo(self, archivo):
+        return validar_foto_clinica(archivo)
 
 
 def heic_a_jpeg(archivo):
