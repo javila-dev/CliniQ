@@ -81,10 +81,13 @@ def _rangos_citas_ocupadas(profesional_id, desde, hasta, excluir_cita_id=None) -
 
 def bloqueos_aplicables(profesional_id, sede, desde, hasta):
     """Bloqueos aprobados que se cruzan con [desde, hasta) y afectan a ese
-    profesional en esa sede: los suyos, los de toda la sede y los de toda la
-    clínica. Un bloqueo de varios días cuenta en todos sus días."""
+    profesional en esa sede: los suyos en esa sede o sin sede (todas sus sedes),
+    los de toda la sede y los de toda la clínica. Un bloqueo del profesional en
+    otra sede no lo bloquea aquí: ese día puede estar atendiendo en la otra.
+    Un bloqueo de varios días cuenta en todos sus días."""
     alcance = Q(profesional_id=profesional_id)
     if sede is not None:
+        alcance &= Q(sede__isnull=True) | Q(sede_id=sede.id)
         # Un bloqueo de sala o equipo ("No disponible…") lleva sede, pero solo
         # afecta a ese recurso (apps/agenda/recursos.py), no a toda la sede.
         alcance |= Q(profesional__isnull=True, recurso__isnull=True, sede_id=sede.id)
@@ -528,7 +531,7 @@ def validar_horario_cita(*, sede, profesional, fecha_inicio, fecha_fin, excluir_
         raise ValidationError({"error": "La cita está fuera del horario del colaborador."})
     if rango_bloqueado(profesional.id, sede, fecha_inicio, fecha_fin):
         raise ValidationError({"error": "Ese horario está bloqueado en la agenda.", "code": "HORARIO_BLOQUEADO"})
-    if not verificar_disponibilidad_profesional(profesional.id, fecha_inicio, fecha_fin, excluir_cita_id=excluir_cita_id):
+    if not verificar_disponibilidad_profesional(profesional.id, fecha_inicio, fecha_fin, excluir_cita_id=excluir_cita_id, sede=sede):
         raise ValidationError({"error": "El profesional no está disponible en ese horario.", "code": "HORARIO_OCUPADO"})
 
 

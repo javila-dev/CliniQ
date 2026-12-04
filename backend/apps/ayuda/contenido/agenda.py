@@ -241,8 +241,12 @@ sede está cerrada.
 
 Desde la agenda, abre el panel de bloqueos y crea uno indicando:
 
-- **Profesional**, si aplica a una sola persona.
-- **Sede**, si aplica a toda la sede.
+- **Sede**: la sede donde aplica. Con **Todas las sedes** el bloqueo es de
+  toda la clínica.
+- **Profesional**, si aplica a una sola persona. El bloqueo de un profesional
+  vale solo en la sede elegida: si ese día atiende en otra sede, allá se le
+  sigue pudiendo agendar. Para bloquearlo en todas sus sedes, elige **Todas las
+  sedes** y luego el profesional.
 - **Fecha y hora de inicio y de fin**.
 - **Motivo**, para que el resto del equipo entienda qué pasa sin tener que
   preguntar.

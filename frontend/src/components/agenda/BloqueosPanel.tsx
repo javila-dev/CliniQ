@@ -326,6 +326,13 @@ export function BloqueosPanel({ open, onOpenChange, defaultSedeId }: BloqueosPan
                 </Select>
               </div>
             </div>
+            {formProfesional && (
+              <p className="text-xs text-muted-foreground -mt-2">
+                {formSede
+                  ? 'Solo en esta sede: en las demás se le sigue pudiendo agendar.'
+                  : 'En todas las sedes donde atiende.'}
+              </p>
+            )}
 
             <div className="grid grid-cols-2 gap-3">
               <div className="space-y-1.5">
@@ -441,7 +448,11 @@ function BloqueoRow({
               {cfg.label}
             </span>
             {bloqueo.profesional_nombre ? (
-              <span className="text-xs font-medium text-gray-700 truncate">{bloqueo.profesional_nombre}</span>
+              <span className="text-xs font-medium text-gray-700 truncate">
+                {bloqueo.profesional_nombre}
+                {/* El bloqueo de un profesional vale solo en su sede (o en todas si no tiene). */}
+                <span className="font-normal text-muted-foreground"> · {bloqueo.sede_nombre ?? 'Todas las sedes'}</span>
+              </span>
             ) : (
               <span className="text-xs text-muted-foreground">{bloqueo.sede ? 'Toda la sede' : 'Toda la clínica'}</span>
             )}

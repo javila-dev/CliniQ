@@ -1866,7 +1866,10 @@ class BloqueoAgendaViewSet(ModelViewSet):
             estado__in=[Cita.Estado.PENDIENTE, Cita.Estado.CONFIRMADA, Cita.Estado.EN_ESPERA],
         )
         if datos.get("profesional"):
+            # El bloqueo de un profesional en una sede no toca sus citas en otra.
             citas = citas.filter(profesional=datos["profesional"])
+            if sede is not None:
+                citas = citas.filter(sede=sede)
         elif datos.get("recurso"):
             citas = citas.filter(recursos_asignados__recurso=datos["recurso"])
         elif sede is not None:

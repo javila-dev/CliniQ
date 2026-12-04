@@ -234,6 +234,7 @@ export type EstadoBloqueo = 'pendiente' | 'aprobado' | 'rechazado'
 export interface BloqueoAgenda {
   id: string
   sede: string | null
+  sede_nombre?: string | null
   /** Bloqueo de una sala o un equipo ("No disponible…"). */
   recurso?: string | null
   recurso_nombre?: string | null
