@@ -2,12 +2,14 @@
 
 import { useState, useEffect, useRef } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { AlertTriangle, ArrowLeft, Check, CheckCircle2, Copy, Download, FileSignature, Loader2, MessageCircle, PenLine, RefreshCw } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, Check, CheckCircle2, Copy, Download, FileSignature, Loader2, MessageCircle, PenLine, QrCode, RefreshCw } from 'lucide-react'
 import { EmbedSignDocument } from '@documenso/embed-react'
 import { consentimientosApi } from '@/lib/api/consentimientos'
 import { toast } from '@/hooks/use-toast'
 import { Button } from '@/components/ui/button'
 import { formatDateTime } from '@/lib/utils'
+import { urlFirmaDocumenso } from '@/lib/documenso'
+import { PanelQrFirma } from '@/components/shared/PanelQrFirma'
 
 // Segundos de espera antes de ofrecer el botón para comprobar el estado en Documenso.
 const SEGUNDOS_PARA_COMPROBAR = 25
@@ -36,9 +38,10 @@ export function CompromisoPagoFirmaContent({ consentimientoId, initialSigningTok
   // Evita doble llamada a iniciarFirmaDocumenso en React StrictMode (dev).
   const generacionDisparadaRef = useRef(false)
 
-  // Envío de link
+  // Envío de link por WhatsApp, o QR para firmar en otro dispositivo (qr: true)
   const [enviando, setEnviando] = useState(false)
-  const [linkInfo, setLinkInfo] = useState<{ enviado: boolean; signing_url: string; telefono: string } | null>(null)
+  const [generandoQr, setGenerandoQr] = useState(false)
+  const [linkInfo, setLinkInfo] = useState<{ enviado: boolean; signing_url: string; telefono: string; qr?: boolean } | null>(null)
   const [copiado, setCopiado] = useState(false)
   const [comprobando, setComprobando] = useState(false)
   const [puedeComprobar, setPuedeComprobar] = useState(false)
@@ -143,6 +146,22 @@ export function CompromisoPagoFirmaContent({ consentimientoId, initialSigningTok
     }
   }
 
+  // Prepara el documento sin enviar nada y lo muestra como QR: la tablet o el
+  // celular abre el enlace de Documenso sin iniciar sesión en CliniQ.
+  async function handleGenerarQr() {
+    setGenerandoQr(true)
+    try {
+      const { signing_token } = await consentimientosApi.iniciarFirmaDocumenso(consentimientoId)
+      setLinkInfo({ enviado: false, signing_url: urlFirmaDocumenso(signing_token), telefono: '', qr: true })
+      setModo('enviado')
+    } catch (err: any) {
+      const msg = err?.response?.data?.error ?? 'No se pudo generar el código QR'
+      toast.error('Error al generar el QR', msg)
+    } finally {
+      setGenerandoQr(false)
+    }
+  }
+
   async function copiarLink() {
     if (!linkInfo?.signing_url) return
     await navigator.clipboard.writeText(linkInfo.signing_url)
@@ -187,7 +206,7 @@ export function CompromisoPagoFirmaContent({ consentimientoId, initialSigningTok
         <div className="shrink-0 pb-2">
           <button
             type="button"
-            onClick={() => (modo === 'enviado' ? onCancel?.() : setModo('elegir'))}
+            onClick={() => (modo === 'enviado' && !linkInfo?.qr ? onCancel?.() : setModo('elegir'))}
             className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
@@ -279,11 +298,18 @@ export function CompromisoPagoFirmaContent({ consentimientoId, initialSigningTok
               </div>
             )}
             <div className="flex flex-col gap-2 w-full max-w-xs pt-2">
-              <Button onClick={() => setModo('firmar')} className="w-full">
+              <Button onClick={() => setModo('firmar')} disabled={enviando || generandoQr} className="w-full">
                 <PenLine className="h-4 w-4 mr-2" />
                 Firmar aquí ahora
               </Button>
-              <Button variant="outline" onClick={handleEnviarLink} disabled={enviando} className="w-full">
+              <Button variant="outline" onClick={handleGenerarQr} disabled={enviando || generandoQr} className="w-full">
+                {generandoQr ? (
+                  <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Generando código…</>
+                ) : (
+                  <><QrCode className="h-4 w-4 mr-2" />Firmar en otro dispositivo (QR)</>
+                )}
+              </Button>
+              <Button variant="outline" onClick={handleEnviarLink} disabled={enviando || generandoQr} className="w-full">
                 {enviando ? (
                   <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Generando enlace…</>
                 ) : (
@@ -297,7 +323,12 @@ export function CompromisoPagoFirmaContent({ consentimientoId, initialSigningTok
             </div>
           </div>
         ) : modo === 'enviado' ? (
-          <div className="flex flex-col items-center gap-4 pt-[8%] text-center">
+          <div className="h-full overflow-y-auto">
+          <div className={`flex flex-col items-center gap-4 text-center ${linkInfo?.qr ? 'py-2' : 'pt-[8%]'}`}>
+            {linkInfo?.qr ? (
+              <PanelQrFirma url={linkInfo.signing_url} />
+            ) : (
+            <>
             <CheckCircle2 className="h-10 w-10 text-green-600" />
             <div className="space-y-1">
               <p className="text-sm font-medium">
@@ -321,6 +352,8 @@ export function CompromisoPagoFirmaContent({ consentimientoId, initialSigningTok
                 </Button>
               </div>
             )}
+            </>
+            )}
             <div className="flex items-center gap-2 text-xs text-muted-foreground pt-1">
               <Loader2 className="h-3.5 w-3.5 animate-spin" />
               Esperando la firma del paciente…
@@ -339,6 +372,7 @@ export function CompromisoPagoFirmaContent({ consentimientoId, initialSigningTok
               {puedeComprobar ? 'El paciente ya firmó — comprobar ahora' : 'Comprobar en unos segundos…'}
             </Button>
             <Button variant="ghost" size="sm" onClick={onCancel}>Cerrar</Button>
+          </div>
           </div>
         ) : !signingToken ? (
           <div className="flex flex-col items-center gap-4 pt-[10%] text-center">

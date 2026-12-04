@@ -9,6 +9,7 @@ import { historiaClinicaApi } from '@/lib/api/historiaClinica'
 import { ElegirMetodoFirma } from '@/components/shared/ElegirMetodoFirma'
 import { EsperaFirmaLink, type LinkFirmaInfo } from '@/components/shared/EsperaFirmaLink'
 import { mensajeDeError } from '@/lib/errores'
+import { urlFirmaDocumenso } from '@/lib/documenso'
 
 interface ConsentimientoFirmaContentProps {
   pacienteId: string
@@ -22,7 +23,7 @@ interface ConsentimientoFirmaContentProps {
   onCompleted?: () => void
   onInicioFirma?: () => void
   onFinFirma?: () => void
-  /** Avisa al padre de que el link se envió por WhatsApp (para que arranque el polling del estado). */
+  /** Avisa al padre de que el link se envió por WhatsApp o se mostró como QR (para que arranque el polling del estado). */
   onLinkEnviado?: () => void
 }
 
@@ -233,6 +234,17 @@ export function ConsentimientoFirmaContent({
           }}
           onEnviado={(r) => {
             setLinkInfo(r)
+            onLinkEnviado?.()
+          }}
+          generarQr={async () => {
+            let id = targetConsentimientoId
+            if (!id) id = (await crearConsentimientoAsync()).id
+            setLinkConsentimientoId(id)
+            const { signing_token } = await historiaClinicaApi.consentimientosInformados.iniciarFirma(id)
+            return urlFirmaDocumenso(signing_token)
+          }}
+          onQr={(url) => {
+            setLinkInfo({ enviado: false, signing_url: url, telefono: '', qr: true })
             onLinkEnviado?.()
           }}
         />
