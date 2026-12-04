@@ -1195,11 +1195,19 @@ async function handleCrearPaciente(data: CreatePacienteRequest) {
           ? { badge: 'bg-sky-50 text-sky-700 ring-sky-200/60', dot: 'bg-sky-500' }
           : { badge: 'bg-amber-50 text-amber-700 ring-amber-200/60', dot: 'bg-amber-500' }
     return (
-      <div className="bg-white rounded-xl border p-4 flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <FileSignature className="h-4 w-4 text-primary shrink-0" />
-          <div className="min-w-0">
+      <div className="bg-white rounded-xl border p-4 space-y-2">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex items-center gap-2 min-w-0">
+            <FileSignature className="h-4 w-4 text-primary shrink-0" />
             <p className="text-sm font-medium">{cp.titulo_documento ?? 'Aceptación y compromiso de pago'}</p>
+          </div>
+          <span className={cn('inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium ring-1 shrink-0', tone.badge)}>
+            <span className={cn('h-1.5 w-1.5 rounded-full', tone.dot)} />
+            {label}
+          </span>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="min-w-0 pl-6">
             <p className="text-xs text-muted-foreground">
               {cp.estado === 'firmado'
                 ? `Firmado${cp.firmado_en ? ' · ' + formatDateTime(cp.firmado_en) : ''}`
@@ -1237,32 +1245,28 @@ async function handleCrearPaciente(data: CreatePacienteRequest) {
               </p>
             )}
           </div>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <span className={cn('inline-flex items-center gap-1.5 px-2 py-1 rounded-md text-xs font-medium ring-1', tone.badge)}>
-            <span className={cn('h-1.5 w-1.5 rounded-full', tone.dot)} />
-            {label}
-          </span>
-          {cp.pdf_url ? (
-            <Button variant="outline" size="sm" asChild>
-              <a href={cp.pdf_url} target="_blank" rel="noopener noreferrer">
-                <FileText className="h-3.5 w-3.5 mr-1.5" />
-                Ver PDF
-              </a>
-            </Button>
-          ) : cp.estado === 'firmado' ? (
-            <Button variant="outline" size="sm" disabled={recuperandoCompromiso} onClick={() => verCompromisoFirmado(cp.id)}>
-              {recuperandoCompromiso
-                ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
-                : <FileText className="h-3.5 w-3.5 mr-1.5" />}
-              Ver documento firmado
-            </Button>
-          ) : cp.estado === 'pendiente' && canGestionar ? (
-            <Button variant="outline" size="sm" onClick={() => setCompromisoPagoId(cp.id)}>
-              <FileSignature className="h-3.5 w-3.5 mr-1.5" />
-              {linkEnviado ? 'Firmar o reenviar' : 'Firmar'}
-            </Button>
-          ) : null}
+          <div className="flex flex-wrap items-center gap-2 ml-auto">
+            {cp.pdf_url ? (
+              <Button variant="outline" size="sm" asChild>
+                <a href={cp.pdf_url} target="_blank" rel="noopener noreferrer">
+                  <FileText className="h-3.5 w-3.5 mr-1.5" />
+                  Ver PDF
+                </a>
+              </Button>
+            ) : cp.estado === 'firmado' ? (
+              <Button variant="outline" size="sm" disabled={recuperandoCompromiso} onClick={() => verCompromisoFirmado(cp.id)}>
+                {recuperandoCompromiso
+                  ? <Loader2 className="h-3.5 w-3.5 mr-1.5 animate-spin" />
+                  : <FileText className="h-3.5 w-3.5 mr-1.5" />}
+                Ver documento firmado
+              </Button>
+            ) : cp.estado === 'pendiente' && canGestionar ? (
+              <Button variant="outline" size="sm" onClick={() => setCompromisoPagoId(cp.id)}>
+                <FileSignature className="h-3.5 w-3.5 mr-1.5" />
+                {linkEnviado ? 'Firmar o reenviar' : 'Firmar'}
+              </Button>
+            ) : null}
+          </div>
         </div>
       </div>
     )
