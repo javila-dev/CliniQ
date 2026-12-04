@@ -285,7 +285,7 @@ function ListaSesionesModal({
 
   return (
     <>
-      <DialogHeader className="space-y-3 border-b px-6 pt-6 pb-4 text-left">
+      <DialogHeader className="shrink-0 space-y-3 border-b px-6 pt-6 pb-4 text-left">
         <DialogTitle className="text-base flex items-center gap-2 pr-6">
           <CalendarDays className="h-4 w-4 text-muted-foreground" />
           Sesiones de la venta
@@ -594,7 +594,9 @@ export function SesionesCotizacionPanel({ cotizacionId, pacienteId, sedeId }: Se
       </Card>
 
       <Dialog open={!!vistaLista} onOpenChange={(o) => { if (!o) setListaItemId(null) }}>
-        <DialogContent className="max-w-2xl max-h-[85vh] flex flex-col gap-0 p-0 overflow-hidden">
+        {/* Alto acotado (640px o el 85% de la pantalla si es menor): el
+            encabezado queda fijo y solo la lista hace scroll. */}
+        <DialogContent className="max-w-2xl max-h-[min(85vh,640px)] flex flex-col gap-0 p-0 overflow-hidden">
           {vistaLista && (
             <ListaSesionesModal
               item={vistaLista.item}
