@@ -1,16 +1,14 @@
 'use client'
 
 import { useState } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { Save, Loader2, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
-import { historiaClinicaApi } from '@/lib/api/historiaClinica'
-import { toast } from '@/hooks/use-toast'
-import { mensajeDeError } from '@/lib/errores'
+import { resolveMediaUrl } from '@/lib/utils/media'
 import { useBorradorNota } from './useBorradorNota'
 import { EstadoGuardado } from './EstadoGuardado'
+import { EvolucionFormulario } from './EvolucionFormulario'
 import { formatDate, formatTime } from '@/lib/utils'
 import type { HistoriaClinica, NotaClinica } from '@/types/historia'
 
@@ -20,11 +18,14 @@ interface TabMotivoConsultaProps {
   notaId?: string   // presente en modo atención; ausente en modo historia
   /** Modo historia: muestra "Agregar evolución" (evoluciones fuera de una atención). */
   puedeAgregarEvolucion?: boolean
+  /** La evolución puede llevar fotos (permiso de subir fotos). */
+  puedeSubirFotos?: boolean
 }
 
-export function TabMotivoConsulta({ historia, notas, notaId, puedeAgregarEvolucion = false }: TabMotivoConsultaProps) {
+export function TabMotivoConsulta({
+  historia, notas, notaId, puedeAgregarEvolucion = false, puedeSubirFotos = false,
+}: TabMotivoConsultaProps) {
   const modoAtencion = Boolean(notaId)
-  const queryClient = useQueryClient()
 
   // ── Modo atención: textarea que guarda en la nota en progreso ────────────
   const notaActual = notas.find((n) => n.id === notaId)
@@ -35,17 +36,7 @@ export function TabMotivoConsulta({ historia, notas, notaId, puedeAgregarEvoluci
 
   // ── Modo historia: evolución nueva, fuera de una atención ────────────────
   const [escribiendo, setEscribiendo] = useState(false)
-  const [evolucion, setEvolucion] = useState('')
-  const guardarEvolucion = useMutation({
-    mutationFn: () => historiaClinicaApi.historias.agregarEvolucion(historia.id, evolucion.trim()),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['historia', historia.id, 'notas'] })
-      setEvolucion('')
-      setEscribiendo(false)
-      toast.success('Evolución guardada')
-    },
-    onError: (err) => toast.error('No se pudo guardar la evolución', mensajeDeError(err)),
-  })
+  const [fotoAmpliada, setFotoAmpliada] = useState<string | null>(null)
 
   // ── Modo historia: timeline de notas completadas (solo lectura) ──────────
   // Las mini-atenciones generadas desde una cotización no tienen un paso de
@@ -94,36 +85,13 @@ export function TabMotivoConsulta({ historia, notas, notaId, puedeAgregarEvoluci
       </div>
 
       {escribiendo && (
-        <div className="space-y-2.5 rounded-lg border p-4">
-          <Label htmlFor="evolucion-nueva" className="text-sm font-medium">Evolución</Label>
-          <Textarea
-            id="evolucion-nueva"
-            rows={4}
-            autoFocus
-            maxLength={5000}
-            value={evolucion}
-            onChange={(e) => setEvolucion(e.target.value)}
-            placeholder="Por ejemplo: llamada de control, la paciente refiere buena evolución, sin molestias."
+        <div className="rounded-lg border p-4">
+          <EvolucionFormulario
+            historiaId={historia.id}
+            puedeSubirFotos={puedeSubirFotos}
+            onGuardada={() => setEscribiendo(false)}
+            onCancelar={() => setEscribiendo(false)}
           />
-          <p className="text-xs text-muted-foreground">
-            Queda firmada con tu nombre, la fecha y la hora, y no se puede editar después. Si hay un error, agrega otra evolución que lo aclare.
-          </p>
-          <div className="flex justify-end gap-2">
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={() => { setEscribiendo(false); setEvolucion('') }}
-              disabled={guardarEvolucion.isPending}
-            >
-              Cancelar
-            </Button>
-            <Button size="sm" onClick={() => guardarEvolucion.mutate()} disabled={!evolucion.trim() || guardarEvolucion.isPending}>
-              {guardarEvolucion.isPending
-                ? <Loader2 className="h-3.5 w-3.5 animate-spin mr-1.5" />
-                : <Save className="h-3.5 w-3.5 mr-1.5" />}
-              Guardar evolución
-            </Button>
-          </div>
         </div>
       )}
 
@@ -152,10 +120,39 @@ export function TabMotivoConsulta({ historia, notas, notaId, puedeAgregarEvoluci
                 {nota.profesional_nombre && <><span>·</span><span>{nota.profesional_nombre}</span></>}
               </div>
               <p className="text-sm leading-relaxed whitespace-pre-line">{nota.motivo_consulta ?? nota.anamnesis}</p>
+              {nota.es_evolucion && nota.fotos?.length > 0 && (
+                <div className="mt-2 flex flex-wrap gap-1.5">
+                  {nota.fotos.map((foto) => (
+                    <button
+                      key={foto.id}
+                      type="button"
+                      onClick={() => setFotoAmpliada(resolveMediaUrl(foto.url_firmada))}
+                      className="h-16 w-16 overflow-hidden rounded-md border bg-muted"
+                      aria-label="Ver foto"
+                    >
+                      <img src={resolveMediaUrl(foto.url_firmada) ?? ''} alt={foto.descripcion || foto.tipo} className="h-full w-full object-cover" />
+                    </button>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         ))}
       </div>
+
+      {fotoAmpliada && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/90 p-4"
+          onClick={() => setFotoAmpliada(null)}
+        >
+          <img
+            src={fotoAmpliada}
+            alt="Foto ampliada"
+            className="max-h-full max-w-full rounded-lg object-contain"
+            onClick={(e) => e.stopPropagation()}
+          />
+        </div>
+      )}
     </div>
   )
 }
