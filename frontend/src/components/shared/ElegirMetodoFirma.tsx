@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { Check, CheckCircle2, Copy, Loader2, MessageCircle, PenLine } from 'lucide-react'
+import { Check, CheckCircle2, Copy, Loader2, MessageCircle, PenLine, QrCode } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/hooks/use-toast'
 import { mensajeDeError } from '@/lib/errores'
@@ -25,11 +25,21 @@ interface ElegirMetodoFirmaProps {
    * espera con verificación de estado).
    */
   onEnviado?: (r: LinkResult) => void
+  /**
+   * Prepara el documento sin enviar nada y devuelve el enlace de firma, para
+   * mostrarlo como QR y firmar en una tablet o un celular sin abrir sesión en él.
+   * Si no se pasa, no se ofrece la opción.
+   */
+  generarQr?: () => Promise<string>
+  /** Recibe el enlace generado por `generarQr`; el padre muestra el QR y espera la firma. */
+  onQr?: (url: string) => void
 }
 
-export function ElegirMetodoFirma({ documentoLabel, onFirmarAqui, enviarLink, onEnviado }: ElegirMetodoFirmaProps) {
+export function ElegirMetodoFirma({ documentoLabel, onFirmarAqui, enviarLink, onEnviado, generarQr, onQr }: ElegirMetodoFirmaProps) {
   const [preparando, setPreparando] = useState(false)
   const [enviando, setEnviando] = useState(false)
+  const [generandoQr, setGenerandoQr] = useState(false)
+  const ocupado = preparando || enviando || generandoQr
   const [info, setInfo] = useState<LinkResult | null>(null)
   const [copiado, setCopiado] = useState(false)
 
@@ -58,6 +68,19 @@ export function ElegirMetodoFirma({ documentoLabel, onFirmarAqui, enviarLink, on
       toast.error('No se pudo enviar el link', mensajeDeError(err, 'Intenta de nuevo.'))
     } finally {
       setEnviando(false)
+    }
+  }
+
+  async function handleQr() {
+    if (!generarQr) return
+    setGenerandoQr(true)
+    try {
+      const url = await generarQr()
+      onQr?.(url)
+    } catch (err: any) {
+      toast.error('No se pudo generar el código QR', mensajeDeError(err, 'Intenta de nuevo.'))
+    } finally {
+      setGenerandoQr(false)
     }
   }
 
@@ -105,12 +128,19 @@ export function ElegirMetodoFirma({ documentoLabel, onFirmarAqui, enviarLink, on
         </p>
       </div>
       <div className="flex flex-col gap-2 w-full max-w-xs pt-2">
-        <Button onClick={handleFirmarAqui} disabled={preparando || enviando} className="w-full">
+        <Button onClick={handleFirmarAqui} disabled={ocupado} className="w-full">
           {preparando
             ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Abriendo…</>
             : <><PenLine className="h-4 w-4 mr-2" />Firmar aquí ahora</>}
         </Button>
-        <Button variant="outline" onClick={handleEnviar} disabled={preparando || enviando} className="w-full">
+        {generarQr && (
+          <Button variant="outline" onClick={handleQr} disabled={ocupado} className="w-full">
+            {generandoQr
+              ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Generando código…</>
+              : <><QrCode className="h-4 w-4 mr-2" />Firmar en otro dispositivo (QR)</>}
+          </Button>
+        )}
+        <Button variant="outline" onClick={handleEnviar} disabled={ocupado} className="w-full">
           {enviando
             ? <><Loader2 className="h-4 w-4 mr-2 animate-spin" />Generando enlace…</>
             : <><MessageCircle className="h-4 w-4 mr-2" />Enviar link por WhatsApp</>}

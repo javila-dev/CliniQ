@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react'
 import { Check, Copy, Loader2, RefreshCw, Smartphone } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { toast } from '@/hooks/use-toast'
+import { PanelQrFirma } from '@/components/shared/PanelQrFirma'
 
 // Segundos que esperamos a que llegue el aviso automático antes de ofrecer el
 // botón para comprobar el estado directamente contra Documenso.
@@ -13,6 +14,8 @@ export interface LinkFirmaInfo {
   enviado: boolean
   signing_url: string
   telefono: string
+  /** true = el enlace se muestra como QR para firmar en otro dispositivo (no se envió por WhatsApp). */
+  qr?: boolean
 }
 
 interface Props {
@@ -63,33 +66,40 @@ export function EsperaFirmaLink({ linkInfo, onComprobar, onElegirOtro }: Props) 
   }
 
   return (
-    <div className="flex flex-col items-center justify-center gap-4 h-full text-center px-6">
-      <div className="relative">
-        <Smartphone className="h-10 w-10 text-primary" />
-        <Loader2 className="h-4 w-4 animate-spin text-muted-foreground absolute -bottom-1 -right-1" />
-      </div>
-      <div className="space-y-1">
-        <p className="text-sm font-medium">
-          {linkInfo.enviado
-            ? `Le enviamos el documento por WhatsApp al ${linkInfo.telefono}`
-            : 'Enlace de firma listo para compartir'}
-        </p>
-        <p className="text-xs text-muted-foreground max-w-xs">
-          {linkInfo.enviado
-            ? 'Cuando el paciente lo firme desde su celular, esta pantalla lo detecta sola y podrás continuar.'
-            : 'El paciente no tiene teléfono registrado. Copia el enlace y compártelo con él.'}
-        </p>
-      </div>
-
-      {linkInfo.signing_url && (
-        <div className="flex items-center gap-2 w-full max-w-sm">
-          <div className="flex-1 min-w-0 rounded-md border bg-muted/40 px-2.5 py-1.5">
-            <p className="text-[11px] text-muted-foreground truncate font-mono">{linkInfo.signing_url}</p>
+    <div className="h-full overflow-y-auto">
+    <div className="flex flex-col items-center justify-center gap-4 min-h-full text-center px-6 py-4">
+      {linkInfo.qr ? (
+        <PanelQrFirma url={linkInfo.signing_url} />
+      ) : (
+        <>
+          <div className="relative">
+            <Smartphone className="h-10 w-10 text-primary" />
+            <Loader2 className="h-4 w-4 animate-spin text-muted-foreground absolute -bottom-1 -right-1" />
           </div>
-          <Button variant="outline" size="sm" onClick={copiarLink}>
-            {copiado ? <Check className="h-3.5 w-3.5 text-green-600" /> : <Copy className="h-3.5 w-3.5" />}
-          </Button>
-        </div>
+          <div className="space-y-1">
+            <p className="text-sm font-medium">
+              {linkInfo.enviado
+                ? `Le enviamos el documento por WhatsApp al ${linkInfo.telefono}`
+                : 'Enlace de firma listo para compartir'}
+            </p>
+            <p className="text-xs text-muted-foreground max-w-xs">
+              {linkInfo.enviado
+                ? 'Cuando el paciente lo firme desde su celular, esta pantalla lo detecta sola y podrás continuar.'
+                : 'El paciente no tiene teléfono registrado. Copia el enlace y compártelo con él.'}
+            </p>
+          </div>
+
+          {linkInfo.signing_url && (
+            <div className="flex items-center gap-2 w-full max-w-sm">
+              <div className="flex-1 min-w-0 rounded-md border bg-muted/40 px-2.5 py-1.5">
+                <p className="text-[11px] text-muted-foreground truncate font-mono">{linkInfo.signing_url}</p>
+              </div>
+              <Button variant="outline" size="sm" onClick={copiarLink}>
+                {copiado ? <Check className="h-3.5 w-3.5 text-green-600" /> : <Copy className="h-3.5 w-3.5" />}
+              </Button>
+            </div>
+          )}
+        </>
       )}
 
       <div className="flex items-center gap-2 text-xs text-muted-foreground pt-1">
@@ -114,6 +124,7 @@ export function EsperaFirmaLink({ linkInfo, onComprobar, onElegirOtro }: Props) 
       >
         Elegir otra forma de firmar
       </button>
+    </div>
     </div>
   )
 }

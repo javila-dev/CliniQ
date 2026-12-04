@@ -8,6 +8,8 @@ import { agendaApi } from '@/lib/api/agenda'
 import { toast } from '@/hooks/use-toast'
 import { Button } from '@/components/ui/button'
 import { ElegirMetodoFirma } from '@/components/shared/ElegirMetodoFirma'
+import { PanelQrFirma } from '@/components/shared/PanelQrFirma'
+import { urlFirmaDocumenso } from '@/lib/documenso'
 import type { Cita } from '@/types/agenda'
 
 // Segundos que esperamos a que llegue el aviso automático antes de ofrecer el
@@ -18,6 +20,8 @@ interface LinkInfo {
   enviado: boolean
   signing_url: string
   telefono: string
+  /** true = se muestra como QR para firmar en otro dispositivo (no se envió por WhatsApp). */
+  qr?: boolean
 }
 
 interface FirmaAsistenciaContentProps {
@@ -32,7 +36,7 @@ interface FirmaAsistenciaContentProps {
   onVerificarAhora?: () => Promise<unknown>
   /** Estado actual de la firma en la cita (lo refresca el polling del wizard). */
   estadoActual?: string | null
-  /** Avisa al padre de que el link se envió por WhatsApp (para arrancar el polling). */
+  /** Avisa al padre de que el link se envió por WhatsApp o se mostró como QR (para arrancar el polling). */
   onLinkEnviado?: () => void
   /** Consulta el estado directamente en Documenso y reconcilia. Devuelve la cita. */
   onComprobarEnDocumenso?: () => Promise<Cita>
@@ -62,7 +66,7 @@ export function FirmaAsistenciaContent({
   // el botón "Generar y firmar" de nuevo.
   const autoAbiertoRef = useRef(false)
 
-  // Camino "enviar link por WhatsApp": el paciente firma en su teléfono.
+  // Camino "enviar link por WhatsApp" o "QR": el paciente firma en otro dispositivo.
   const [linkInfo, setLinkInfo] = useState<LinkInfo | null>(null)
   const [rechazada, setRechazada] = useState(false)
   const [copiado, setCopiado] = useState(false)
@@ -159,6 +163,12 @@ export function FirmaAsistenciaContent({
     onLinkEnviado?.()
   }
 
+  async function handleGenerarQr() {
+    const { signing_token } = await agendaApi.citas.iniciarRegistroAsistencia(citaId)
+    queryClient.invalidateQueries({ queryKey: ['citas', citaId] })
+    return urlFirmaDocumenso(signing_token)
+  }
+
   async function copiarLink() {
     if (!linkInfo?.signing_url) return
     await navigator.clipboard.writeText(linkInfo.signing_url)
@@ -238,7 +248,12 @@ export function FirmaAsistenciaContent({
           </Button>
         </div>
       ) : linkInfo ? (
-        <div className="flex flex-col items-center justify-center gap-4 h-full text-center px-6">
+        <div className="h-full overflow-y-auto">
+        <div className="flex flex-col items-center justify-center gap-4 min-h-full text-center px-6 py-4">
+          {linkInfo.qr ? (
+            <PanelQrFirma url={linkInfo.signing_url} />
+          ) : (
+          <>
           <div className="relative">
             <Smartphone className="h-10 w-10 text-primary" />
             <Loader2 className="h-4 w-4 animate-spin text-muted-foreground absolute -bottom-1 -right-1" />
@@ -265,6 +280,8 @@ export function FirmaAsistenciaContent({
                 {copiado ? <Check className="h-3.5 w-3.5 text-green-600" /> : <Copy className="h-3.5 w-3.5" />}
               </Button>
             </div>
+          )}
+          </>
           )}
 
           <div className="flex items-center gap-2 text-xs text-muted-foreground pt-1">
@@ -294,12 +311,15 @@ export function FirmaAsistenciaContent({
             Elegir otra forma de firmar
           </button>
         </div>
+        </div>
       ) : !signingToken && !metodoElegido ? (
         <ElegirMetodoFirma
           documentoLabel="el registro de asistencia"
           onFirmarAqui={() => { setMetodoElegido(true); handleGenerar() }}
           enviarLink={() => agendaApi.citas.enviarLinkFirmaAsistencia(citaId)}
           onEnviado={handleLinkEnviado}
+          generarQr={handleGenerarQr}
+          onQr={(url) => handleLinkEnviado({ enviado: false, signing_url: url, telefono: '', qr: true })}
         />
       ) : !signingToken ? (
         <div className="flex flex-col items-center justify-center gap-4 h-full text-center">
