@@ -281,6 +281,80 @@ function monthGrid(d: string) {
   return cells
 }
 
+const DIAS_SEMANA_CORTOS = ['lu', 'ma', 'mi', 'ju', 'vi', 'sá', 'do']
+
+/** El rótulo de la fecha abre un calendario del mes para saltar a cualquier día
+ *  sin avanzar de a uno con las flechas. */
+function SelectorFecha({ fecha, label, onSelect }: {
+  fecha: string
+  label: string
+  onSelect: (d: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const [mes, setMes] = useState(fecha)
+  const hoy = todayISO()
+
+  const abrir = (v: boolean) => {
+    if (v) setMes(fecha)
+    setOpen(v)
+  }
+
+  return (
+    <Popover open={open} onOpenChange={abrir}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          aria-label="Elegir fecha"
+          title="Elegir fecha en el calendario"
+          className="ml-1 flex h-8 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 text-sm font-medium text-foreground shadow-sm transition-colors hover:border-primary/40 hover:bg-primary/5"
+        >
+          <CalendarDays className="h-4 w-4 text-primary" />
+          <span className="hidden capitalize sm:inline">{label}</span>
+          <ChevronDown className="h-3.5 w-3.5 text-muted-foreground" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent align="start" className="w-72 rounded-xl p-3">
+        <div className="mb-2 flex items-center justify-between">
+          <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Mes anterior" onClick={() => setMes(m => addMonths(m, -1))}>
+            <ChevronLeft className="h-4 w-4" />
+          </Button>
+          <span className="text-sm font-semibold first-letter:uppercase">{monthLabel(mes)}</span>
+          <Button variant="ghost" size="icon" className="h-7 w-7" aria-label="Mes siguiente" onClick={() => setMes(m => addMonths(m, 1))}>
+            <ChevronRight className="h-4 w-4" />
+          </Button>
+        </div>
+        <div className="grid grid-cols-7 gap-0.5 text-center">
+          {DIAS_SEMANA_CORTOS.map((d) => (
+            <span key={d} className="py-1 text-[11px] font-medium text-muted-foreground">{d}</span>
+          ))}
+          {monthGrid(mes).map((d, i) => {
+            if (!d) return <span key={`v${i}`} />
+            const seleccionado = d === fecha
+            const esHoy = d === hoy
+            return (
+              <button
+                key={d}
+                type="button"
+                onClick={() => { onSelect(d); setOpen(false) }}
+                className={cn(
+                  'h-8 rounded-md text-sm tabular-nums transition-colors',
+                  seleccionado
+                    ? 'bg-primary font-semibold text-primary-foreground'
+                    : esHoy
+                      ? 'font-semibold text-primary hover:bg-primary/10'
+                      : 'text-foreground hover:bg-muted',
+                )}
+              >
+                {Number(d.slice(8))}
+              </button>
+            )
+          })}
+        </div>
+      </PopoverContent>
+    </Popover>
+  )
+}
+
 function monthLabel(d: string) {
   return new Date(d + 'T12:00:00').toLocaleDateString('es-CO', { month: 'long', year: 'numeric' })
 }
@@ -1931,9 +2005,7 @@ function AgendaContent() {
             <Button variant="ghost" size="icon" className="h-8 w-8" onClick={goForward}>
               <ChevronRight className="h-4 w-4" />
             </Button>
-            <span className="text-sm font-medium text-foreground ml-1 capitalize hidden sm:block">
-              {navLabel}
-            </span>
+            <SelectorFecha fecha={fecha} label={navLabel} onSelect={setFecha} />
           </div>
 
           <Popover>
