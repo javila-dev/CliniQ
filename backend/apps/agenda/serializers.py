@@ -515,9 +515,16 @@ class CitaSerializer(AcotadoAClinicaMixin, serializers.ModelSerializer):
                 raise serializers.ValidationError(
                     {"error": "La sesión no está en estado pendiente.", "code": "SESION_NO_PENDIENTE"}
                 )
-            if sesion.cita_id is not None:
+            # Al editar, la sesión que ya es de esta cita se puede volver a enviar.
+            if sesion.cita_id is not None and (not self.instance or sesion.cita_id != self.instance.id):
                 raise serializers.ValidationError(
                     {"error": "La sesión ya tiene una cita asignada.", "code": "SESION_YA_VINCULADA"}
+                )
+            # La sesión es del tratamiento de ese ítem de la venta, no de otro.
+            item_de_la_sesion = sesion.tratamiento.cotizacion_item_id
+            if item_cotizacion and item_de_la_sesion and item_de_la_sesion != item_cotizacion.id:
+                raise serializers.ValidationError(
+                    {"error": "La sesión no es del tratamiento elegido.", "code": "SESION_DE_OTRO_ITEM"}
                 )
             # Reemplazar UUID por la instancia para que services.crear_cita la use directamente
             attrs["sesion_ejecutada"] = sesion

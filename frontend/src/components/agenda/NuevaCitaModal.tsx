@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo, useEffect, useRef, useCallback } from 'react'
+import { useState, useEffect, useRef, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { useForm, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
@@ -11,7 +11,6 @@ import { agendaApi } from '@/lib/api/agenda'
 import { clinicasApi } from '@/lib/api/clinicas'
 import { pacientesApi } from '@/lib/api/pacientes'
 import { cotizacionesApi } from '@/lib/api/cotizaciones'
-import { protocolosApi } from '@/lib/api/protocolos'
 import { carteraApi } from '@/lib/api/cartera'
 import { textoDeudaBloqueante } from '@/lib/deuda'
 import { mensajeDeError } from '@/lib/errores'
@@ -40,7 +39,7 @@ import {
 } from '@/components/ui/dialog'
 import { cn, formatTime, todayISO } from '@/lib/utils'
 import type { BusquedaPaciente, CreatePacienteRequest } from '@/types/pacientes'
-import type { OrigenDuracion } from '@/types/clinicas'
+import { useSesionesDelItem } from './useSesionesDelItem'
 import { OrigenDuracionSesion } from './OrigenDuracionSesion'
 
 type ModoCita = 'cotizacion' | 'servicio' | 'libre'
@@ -218,50 +217,12 @@ export function NuevaCitaModal({
 
   const hasCotizaciones = (cotizacionesPaciente?.results.length ?? 0) > 0
 
-  // ── Queries para sesiones del tratamiento (H30) ───────────────
-  const { data: tratamientosPaciente } = useQuery({
-    queryKey: ['tratamientos-modal', paciente?.id],
-    queryFn: () => protocolosApi.tratamientos.list({ paciente: paciente!.id, estado: 'activo' }),
-    enabled: Boolean(paciente?.id) && modo === 'cotizacion',
+  // ── Sesiones del tratamiento (H30) ───────────────
+  const { sesiones: sesionesPendientes, cargando: loadingTratamiento } = useSesionesDelItem({
+    pacienteId: paciente?.id,
+    itemId: itemCotizacionTipo === 'tratamiento' ? itemCotizacion : null,
+    habilitado: modo === 'cotizacion',
   })
-
-  const tratamientoResumen = (itemCotizacion && itemCotizacionTipo === 'tratamiento')
-    ? (tratamientosPaciente?.find((t) => t.cotizacion_item === itemCotizacion) ?? null)
-    : null
-
-  const { data: tratamientoDetalle, isLoading: loadingTratamiento } = useQuery({
-    queryKey: ['tratamiento-modal-detalle', tratamientoResumen?.id],
-    queryFn: () => protocolosApi.tratamientos.get(tratamientoResumen!.id),
-    enabled: Boolean(tratamientoResumen?.id),
-  })
-
-  const sesionesPendientes = useMemo(() => {
-    if (!tratamientoDetalle) return []
-    // Solo las que se pueden agendar: pendientes y sin cita. Una pendiente con
-    // cita ya está agendada otro día y el backend la rechaza (SESION_YA_VINCULADA).
-    if (tratamientoDetalle.grupos?.length) {
-      // Numeración corrida en todo el tratamiento, como en la pantalla de
-      // atención: con un tipo de sesión por sesión, contar por grupo daba "1/1".
-      const todas = tratamientoDetalle.grupos.flatMap((g) => g.sesiones.map((s) => ({ s, g })))
-      return todas
-        .map(({ s, g }, i) => ({ s, g, posicion: i + 1 }))
-        .filter(({ s }) => s.estado === 'pendiente' && !s.cita)
-        .map(({ s, g, posicion }) => ({
-          id: s.id,
-          label: `Sesión ${posicion}/${todas.length} · ${g.tipo_sesion_nombre}${s.es_obsequio ? ' (obsequio)' : ''}`,
-          procedimientos: g.procedimientos,
-          duracion: g.duracion ?? null,
-        }))
-    }
-    return (tratamientoDetalle.sesiones ?? [])
-      .filter((s) => s.estado === 'pendiente' && !s.cita)
-      .map((s) => ({
-        id: s.id,
-        label: `Sesión ${s.sesion_numero} · ${s.paso_nombre}`,
-        procedimientos: [] as string[],
-        duracion: null as OrigenDuracion | null,
-      }))
-  }, [tratamientoDetalle])
   const duracionSesionElegida = sesionesPendientes.find((s) => s.id === sesionEjecutada)?.duracion ?? null
 
   const { mutateAsync, isPending } = useMutation({

@@ -5,11 +5,14 @@ import { useRouter } from 'next/navigation'
 import { useForm, Controller } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query'
 import { AlertTriangle } from 'lucide-react'
 import { agendaApi } from '@/lib/api/agenda'
 import { clinicasApi } from '@/lib/api/clinicas'
 import { carteraApi } from '@/lib/api/cartera'
+import { cotizacionesApi } from '@/lib/api/cotizaciones'
+import { useSesionesDelItem } from './useSesionesDelItem'
+import { OrigenDuracionSesion } from './OrigenDuracionSesion'
 import { useAuthStore } from '@/store/authStore'
 import { hasPermission, PERM } from '@/lib/permissions'
 import { todayISO } from '@/lib/utils'
@@ -101,6 +104,49 @@ export function EditarCitaForm({ cita, onCancel, onSuccess }: EditarCitaFormProp
   })
   const clinicaId = sedesData?.results.find((s) => s.id === sedeId)?.clinica ?? user?.clinica_id ?? undefined
 
+  // ── Cita de una venta: se corrige el ítem (otro procedimiento o tratamiento
+  // de lo vendido) y la sesión del tratamiento elegida por error.
+  const itemOriginal = cita.item_cotizacion_id ?? null
+  const sesionOriginal = cita.sesion_ejecutada_id ?? null
+  const deVenta = Boolean(itemOriginal)
+  const [itemId, setItemId] = useState<string | null>(itemOriginal)
+  const [sesionId, setSesionId] = useState<string | null>(sesionOriginal)
+  const cambiaItem = itemId !== itemOriginal
+  const cambiaSesion = sesionId !== sesionOriginal
+  const cambiaForma = cambiaItem || cambiaSesion
+
+  const { data: cotizacionesPaciente } = useQuery({
+    queryKey: ['cotizaciones-aceptadas', cita.paciente],
+    queryFn: () => cotizacionesApi.list({ estado: 'aceptada', paciente: cita.paciente }),
+    enabled: deVenta,
+  })
+  const sesionesQueries = useQueries({
+    queries: (cotizacionesPaciente?.results ?? []).map((c) => ({
+      queryKey: ['cotizacion-sesiones', c.id],
+      queryFn: () => cotizacionesApi.sesiones(c.id),
+    })),
+  })
+  // Lo que se puede elegir: los ítems con sesiones por agendar de ventas sin
+  // terminar, y siempre el de esta cita.
+  const itemsDeVenta = sesionesQueries.flatMap((q) => {
+    if (!q.data) return []
+    return q.data.items
+      .filter((i) => i.item_id === itemOriginal || (!q.data!.terminada && i.citas_restantes > 0))
+      .map((i) => ({ ...i, actual: i.item_id === itemOriginal }))
+  })
+  const itemElegido = itemsDeVenta.find((i) => i.item_id === itemId)
+  // Mientras cargan las ventas, el tipo del ítem actual se deduce de la cita.
+  const esTratamiento = itemElegido
+    ? itemElegido.tipo === 'tratamiento'
+    : itemId === itemOriginal && Boolean(cita.sesion_tratamiento || sesionOriginal)
+  const { sesiones, cargando: cargandoSesiones } = useSesionesDelItem({
+    pacienteId: cita.paciente,
+    itemId: esTratamiento ? itemId : null,
+    habilitado: deVenta,
+    citaId: cita.id,
+  })
+  const duracionSesionElegida = sesiones.find((s) => s.id === sesionId)?.duracion ?? null
+
   const { mutate, isPending, error } = useMutation({
     mutationFn: ({ values, confirmarCruce = false }: { values: FormValues; confirmarCruce?: boolean }) =>
       agendaApi.citas.update(cita.id, {
@@ -108,6 +154,9 @@ export function EditarCitaForm({ cita, onCancel, onSuccess }: EditarCitaFormProp
         sede: values.sede,
         profesional: values.profesional,
         ...(conProcedimiento && { servicio: values.servicio }),
+        // Solo lo que cambió: reenviar el ítem de una venta terminada se rechaza.
+        ...(cambiaItem && { item_cotizacion: itemId }),
+        ...(cambiaSesion && { sesion_ejecutada: sesionId }),
         fecha_inicio: values.slot,
         canal_origen: values.canal_origen,
         notas_internas: values.notas_internas || undefined,
@@ -116,6 +165,12 @@ export function EditarCitaForm({ cita, onCancel, onSuccess }: EditarCitaFormProp
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['citas'] })
       queryClient.invalidateQueries({ queryKey: ['slots'] })
+      if (cambiaForma) {
+        // Sesiones libres del paquete y del tratamiento: la anterior quedó libre.
+        queryClient.invalidateQueries({ queryKey: ['cotizacion-sesiones'] })
+        queryClient.invalidateQueries({ queryKey: ['tratamiento-modal-detalle'] })
+        queryClient.invalidateQueries({ queryKey: ['tratamientos'] })
+      }
       onSuccess()
     },
     onError: (err: any) => {
@@ -163,14 +218,30 @@ export function EditarCitaForm({ cita, onCancel, onSuccess }: EditarCitaFormProp
 
   // Qué hace la cita: decide qué sala y equipo necesita.
   const forma = conProcedimiento ? { servicioId }
-    : cita.item_cotizacion_id ? { itemCotizacionId: cita.item_cotizacion_id, sesionEjecutadaId: cita.sesion_ejecutada_id ?? undefined }
+    : itemId ? { itemCotizacionId: itemId, sesionEjecutadaId: sesionId ?? undefined }
     : { duracionMin: duracionFija }
+  // Horarios: con otra sesión u otro ítem, la duración de lo nuevo; si no, la
+  // que la cita ya ocupa (el backend no la recalcula si no cambia nada).
+  const slotsPorForma = deVenta && cambiaForma && itemId
+    ? { itemCotizacionId: itemId, sesionEjecutadaId: sesionId ?? undefined }
+    : { duracionMin: conProcedimiento ? undefined : duracionFija }
+  const filtroProfesional = servicioId ? { servicioIds: [servicioId] }
+    : cambiaForma && itemId ? { itemCotizacionId: itemId, sesionEjecutadaId: sesionId }
+    : undefined
+
+  const elegirItem = (valor: string) => {
+    setItemId(valor)
+    // La sesión era del ítem anterior; al volver al original se recupera la suya.
+    setSesionId(valor === itemOriginal ? sesionOriginal : null)
+    setValue('slot', '')
+    if (filtroActivo) setValue('profesional', '')
+  }
 
   return (
     <form onSubmit={handleSubmit((v) => mutate({ values: v }))} className="space-y-4">
       {/* Mismo orden que al agendar: qué, dónde y con quién, sala y equipo, cuándo, detalles. */}
       <div className="space-y-1.5">
-        <Label>Procedimiento{conProcedimiento && ' *'}</Label>
+        <Label>{deVenta && !conProcedimiento ? 'Qué se hace (de la venta)' : 'Procedimiento'}{conProcedimiento && ' *'}</Label>
         {conProcedimiento ? (
           <Controller
             name="servicio"
@@ -187,6 +258,27 @@ export function EditarCitaForm({ cita, onCancel, onSuccess }: EditarCitaFormProp
               />
             )}
           />
+        ) : deVenta ? (
+          <Select value={itemId ?? ''} onValueChange={elegirItem}>
+            <SelectTrigger>
+              <SelectValue placeholder={cita.servicio_nombre || 'Ítem de la venta'}>
+                {itemElegido?.descripcion ?? cita.servicio_nombre}
+              </SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {itemsDeVenta.length === 0 && itemOriginal && (
+                <SelectItem value={itemOriginal}>{cita.servicio_nombre || 'Ítem actual'}</SelectItem>
+              )}
+              {itemsDeVenta.map((i) => (
+                <SelectItem key={i.item_id} value={i.item_id}>
+                  {i.descripcion}{i.es_obsequio ? ' (obsequio)' : ''}
+                  <span className="ml-1 text-xs text-muted-foreground">
+                    {i.actual ? '· el de esta cita' : `· ${i.citas_restantes} de ${i.num_citas} por agendar`}
+                  </span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         ) : (
           <div className="rounded-md border bg-muted/30 px-3 py-2 text-sm">
             <p className="truncate">{cita.servicio_nombre || 'Consulta libre'}</p>
@@ -197,6 +289,46 @@ export function EditarCitaForm({ cita, onCancel, onSuccess }: EditarCitaFormProp
         )}
         {errors.servicio && <p className="text-xs text-destructive">{errors.servicio.message}</p>}
       </div>
+
+      {deVenta && esTratamiento && (
+        <div className="space-y-1.5">
+          <Label>Sesión del tratamiento</Label>
+          {cargandoSesiones ? (
+            <p className="py-1 text-xs text-muted-foreground">Cargando sesiones…</p>
+          ) : (
+            <Select
+              value={sesionId ?? 'none'}
+              onValueChange={(v) => {
+                setSesionId(v === 'none' ? null : v)
+                setValue('slot', '')
+                if (filtroActivo) setValue('profesional', '')
+              }}
+            >
+              <SelectTrigger><SelectValue placeholder="Sin asignar sesión" /></SelectTrigger>
+              <SelectContent>
+                <SelectItem value="none">— Sin asignar sesión —</SelectItem>
+                {sesiones.map((s) => (
+                  <SelectItem key={s.id} value={s.id}>
+                    {s.label}
+                    {s.procedimientos.length > 0 && (
+                      <span className="ml-1 text-xs text-muted-foreground">({s.procedimientos.join(', ')})</span>
+                    )}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          {cambiaSesion && duracionSesionElegida && duracionSesionElegida.minutos > 0 && (
+            <OrigenDuracionSesion origen={duracionSesionElegida} />
+          )}
+        </div>
+      )}
+
+      {deVenta && cambiaForma && (
+        <p className="text-xs text-muted-foreground">
+          Cambia lo que se hace en la cita: elige de nuevo la hora, con la duración de lo nuevo.
+        </p>
+      )}
 
       <div className="grid grid-cols-2 gap-3">
         <div className="space-y-1.5">
@@ -229,7 +361,7 @@ export function EditarCitaForm({ cita, onCancel, onSuccess }: EditarCitaFormProp
                 onValueChange={(v) => { field.onChange(v); setValue('slot', '') }}
                 sedeId={sedeId}
                 disabled={!sedeId}
-                filtro={servicioId ? { servicioIds: [servicioId] } : undefined}
+                filtro={filtroProfesional}
                 esperando={filtroActivo && conProcedimiento && (!sedeId || !servicioId) ? 'Elige sede y procedimiento primero' : undefined}
               />
             )}
@@ -270,7 +402,7 @@ export function EditarCitaForm({ cita, onCancel, onSuccess }: EditarCitaFormProp
             profesionalId={profesionalId}
             sedeId={sedeId}
             servicioId={conProcedimiento ? servicioId : undefined}
-            duracionMin={conProcedimiento ? undefined : duracionFija}
+            {...slotsPorForma}
             fecha={fecha}
             value={slot}
             onSelect={(s) => setValue('slot', s)}

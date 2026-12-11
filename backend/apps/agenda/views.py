@@ -340,6 +340,22 @@ class CitaViewSet(ModelViewSet):
         profesional = data.get("profesional", instance.profesional)
         fecha_inicio = data.get("fecha_inicio", instance.fecha_inicio)
 
+        # Ítem de la venta y sesión del tratamiento: se corrigen al editar (la
+        # sesión elegida o el procedimiento de la venta que se agendó por error).
+        item_cotizacion = data.get("item_cotizacion", instance.item_cotizacion)
+        cambia_item = "item_cotizacion" in data and (
+            (item_cotizacion.id if item_cotizacion else None) != instance.item_cotizacion_id
+        )
+        sesion_actual = recursos.sesion_de_cita(instance)
+        if "sesion_ejecutada" in data:
+            sesion = data.pop("sesion_ejecutada")
+        elif cambia_item:
+            sesion = None  # la sesión era del ítem anterior
+        else:
+            sesion = sesion_actual
+        cambia_sesion = (sesion.id if sesion else None) != (sesion_actual.id if sesion_actual else None)
+        cambia_forma = cambia_item or cambia_sesion
+
         # Duración actual de la cita tal como está en la agenda. Las citas viejas
         # pueden no tener duracion_min: antes se usaba 0 y editar cualquier cosa
         # (una nota, el profesional) dejaba la hora de fin igual a la de inicio.
@@ -355,6 +371,13 @@ class CitaViewSet(ModelViewSet):
         elif "duracion_min" in data and data.get("duracion_min") and data["duracion_min"] != instance.duracion_min:
             duracion_min = data["duracion_min"]
             cambia_duracion = True
+        elif cambia_forma and item_cotizacion:
+            # Otra sesión u otro ítem: la duración y el nombre salen de lo nuevo.
+            nueva_duracion, nuevo_nombre = services._resolver_duracion(servicio, item_cotizacion, None, sesion)
+            if nueva_duracion:
+                duracion_min = nueva_duracion
+                servicio_nombre = nuevo_nombre
+                cambia_duracion = nueva_duracion != (instance.duracion_min or duracion_actual)
 
         if fecha_inicio == instance.fecha_inicio and not cambia_duracion:
             # Ni la hora ni la duración cambian: la hora de fin queda tal cual.
@@ -388,11 +411,17 @@ class CitaViewSet(ModelViewSet):
             or (servicio.id if servicio else None) != instance.servicio_id
             or sala is not recursos.NO_ENVIADO
             or equipos is not recursos.NO_ENVIADO
+            or cambia_forma
             or ("fecha_inicio" in data and recursos.faltantes(instance))
         ):
+            procedimientos = (
+                recursos.procedimientos_de(servicio=servicio, item_cotizacion=item_cotizacion, sesion=sesion)
+                if cambia_forma
+                else recursos.procedimientos_de_cita(instance, servicio=servicio)
+            )
             asignacion = recursos.resolver_recursos(
                 sede=sede,
-                procedimientos=recursos.procedimientos_de_cita(instance, servicio=servicio),
+                procedimientos=procedimientos,
                 fecha_inicio=fecha_inicio,
                 fecha_fin=fecha_fin,
                 excluir_cita_id=instance.id,
@@ -421,6 +450,8 @@ class CitaViewSet(ModelViewSet):
         )
         if asignacion is not None:
             recursos.guardar_asignacion(serializer.instance, asignacion)
+        if cambia_sesion:
+            self._reenganchar_sesion(serializer.instance, sesion_actual, sesion)
         if serializer.instance.fecha_inicio != fecha_anterior:
             registrar_accion(
                 self.request,
@@ -431,6 +462,30 @@ class CitaViewSet(ModelViewSet):
                     "fecha_nueva": serializer.instance.fecha_inicio.isoformat(),
                 },
             )
+
+    def _reenganchar_sesion(self, cita, anterior, nueva):
+        """Suelta la sesión pendiente que tenía la cita y engancha la elegida."""
+        from apps.protocolos.models import SesionProcedimiento
+
+        SesionProcedimiento.objects.filter(cita=cita, estado=SesionProcedimiento.Estado.PENDIENTE).exclude(
+            pk=nueva.pk if nueva else None,
+        ).update(cita=None, updated_at=timezone.now())
+        if nueva is not None:
+            # Con la fila bloqueada: otra recepcionista pudo tomarla mientras tanto.
+            bloqueada = SesionProcedimiento.objects.select_for_update().get(pk=nueva.pk)
+            if bloqueada.cita_id not in (None, cita.id):
+                raise ValidationError({"error": "La sesión ya tiene una cita asignada.", "code": "SESION_YA_VINCULADA"})
+            bloqueada.cita = cita
+            bloqueada.save(update_fields=["cita", "updated_at"])
+        registrar_accion(
+            self.request,
+            "cita.cambiar_sesion",
+            cita,
+            {
+                "sesion_anterior": str(anterior.id) if anterior else None,
+                "sesion_nueva": str(nueva.id) if nueva else None,
+            },
+        )
 
     @action(detail=True, methods=["post"], url_path="cambiar_estado")
     def cambiar_estado(self, request, pk=None):
