@@ -41,3 +41,20 @@ export const notificacionesFallidasApi = {
     return res.data
   },
 }
+
+/** Profesional activo que no recibiría el aviso "tu paciente está listo". */
+export interface ProfesionalSinTelefono {
+  id: string
+  nombre: string
+  telefono: string
+}
+
+export const avisoPacienteListoApi = {
+  /** Profesionales sin teléfono válido en su usuario (requiere clinicas.editar). */
+  profesionalesSinTelefono: async (): Promise<ProfesionalSinTelefono[]> => {
+    const res = await apiClient.get<{ sin_telefono: ProfesionalSinTelefono[] }>(
+      '/notificaciones/aviso-paciente-listo/profesionales/',
+    )
+    return res.data.sin_telefono
+  },
+}

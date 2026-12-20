@@ -13,6 +13,7 @@ import { clinicasApi } from '@/lib/api/clinicas'
 import { authApi } from '@/lib/api/auth'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
+import { PhoneInput } from '@/components/ui/phone-input'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
@@ -714,7 +715,9 @@ export function ColaboradorDialog({ open, onOpenChange, colaborador, puedeAgrega
           </Campo>
           <Campo label="Teléfono" error={errors.telefono?.message}>
             <Controller name="telefono" control={control}
-              render={({ field }) => <Input {...field} value={field.value ?? ''} placeholder="+57 300 000 0000" />} />
+              render={({ field }) => (
+                <PhoneInput value={field.value ?? ''} onChange={field.onChange} error={Boolean(errors.telefono)} />
+              )} />
           </Campo>
           {camposExtra.personales}
         </>

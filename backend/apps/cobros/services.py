@@ -136,6 +136,11 @@ def _actualizar_estado_cobro(cobro: Cobro):
 
     Cobro.objects.filter(pk=cobro.pk).update(estado=nuevo_estado)
     cobro.estado = nuevo_estado
+    if cobro.cita_id and nuevo_estado in (Cobro.Estado.PAGADO, Cobro.Estado.PAGADO_PARCIAL):
+        # El pago puede ser el último paso de recepción: aviso al profesional.
+        from apps.notificaciones.aviso_paciente_listo import programar_revision
+
+        programar_revision(cita_id=cobro.cita_id)
 
 
 @transaction.atomic

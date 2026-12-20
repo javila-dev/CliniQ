@@ -310,3 +310,45 @@ class EnvioWhatsApp(models.Model):
 
     def __str__(self):
         return f"{self.tipo} · {self.clinica_id} · {self.ruta}"
+
+
+class AvisoPacienteListo(models.Model):
+    """WhatsApp al profesional cuando recepción termina de preparar a su
+    paciente (ver docs/plan-aviso-paciente-listo-whatsapp.md).
+
+    Una fila por (cita, profesional): se crea antes de llamar a n8n, así dos
+    pasos que terminan a la vez no mandan el aviso dos veces. Sale por el número
+    compartido y no cuenta para el cupo de WhatsApp de la clínica (por eso no
+    va en EnvioWhatsApp)."""
+
+    class Estado(models.TextChoices):
+        ENVIANDO = "enviando", "Enviando"
+        ENVIADO = "enviado", "Enviado"
+        FALLIDO = "fallido", "Fallido"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    cita = models.ForeignKey(
+        "agenda.Cita",
+        on_delete=models.CASCADE,
+        related_name="avisos_paciente_listo",
+    )
+    profesional = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="avisos_paciente_listo",
+    )
+    telefono = models.CharField(max_length=20, blank=True)
+    estado = models.CharField(max_length=10, choices=Estado.choices, default=Estado.ENVIANDO)
+    error = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "avisos_paciente_listo"
+        ordering = ["-created_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["cita", "profesional"], name="aviso_listo_unico_por_cita_profesional"),
+        ]
+
+    def __str__(self):
+        return f"{self.cita_id} · {self.profesional_id} · {self.estado}"

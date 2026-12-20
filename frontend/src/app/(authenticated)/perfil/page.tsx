@@ -12,6 +12,7 @@ import { toast } from '@/hooks/use-toast'
 import { useAuthStore } from '@/store/authStore'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { PhoneInput } from '@/components/ui/phone-input'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/utils'
 import { aplicarErroresDeCampo, mensajeDeError } from '@/lib/errores'
@@ -189,7 +190,10 @@ export default function PerfilPage() {
                 <Input {...datosForm.register('last_name')} className={cn(errores.last_name && 'border-red-400')} />
               </Campo>
               <Campo label="Teléfono">
-                <Input placeholder="3001234567" inputMode="tel" {...datosForm.register('telefono')} />
+                <PhoneInput
+                  value={datosForm.watch('telefono') ?? ''}
+                  onChange={(v) => datosForm.setValue('telefono', v, { shouldDirty: true })}
+                />
               </Campo>
             </div>
 

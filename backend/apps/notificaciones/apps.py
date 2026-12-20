@@ -6,3 +6,5 @@ class NotificacionesConfig(AppConfig):
     name = "apps.notificaciones"
     label = "notificaciones"
 
+    def ready(self):
+        import apps.notificaciones.signals  # noqa: F401

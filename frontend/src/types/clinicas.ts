@@ -50,6 +50,8 @@ export interface Clinica {
   /** No recibir ni atender pacientes con cuotas vencidas (se agenda con aviso). */
   bloquear_agenda_por_deuda?: boolean
   dias_gracia_deuda?: number
+  /** WhatsApp al profesional cuando su paciente queda listo para atención. */
+  avisar_profesional_paciente_listo?: boolean
   created_at: string
   updated_at: string
 }
@@ -62,6 +64,7 @@ export interface UpdateClinicaRequest {
   filtrar_profesionales_por_procedimiento?: boolean
   bloquear_agenda_por_deuda?: boolean
   dias_gracia_deuda?: number
+  avisar_profesional_paciente_listo?: boolean
   activo?: boolean
   tab_personal_requerido?: boolean
   tab_salud_requerido?: boolean

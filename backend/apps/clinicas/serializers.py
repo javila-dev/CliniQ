@@ -122,6 +122,7 @@ class ClinicaSerializer(serializers.ModelSerializer):
             "slot_interval_min",
             "bloquear_agenda_por_deuda",
             "dias_gracia_deuda",
+            "avisar_profesional_paciente_listo",
             "filtrar_profesionales_por_procedimiento",
             "onboarding_completado",
             "activo",
