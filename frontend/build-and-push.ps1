@@ -10,6 +10,12 @@
 #   .\build-and-push.ps1 -NoCache         -> build limpio (--no-cache --pull); combinable con lo anterior.
 #                                             Por defecto se reusa la cache de Docker.
 #
+# Al terminar borra lo temporal que deja el build: las imagenes locales de
+# jorgeavilag/cliniq salvo :latest (las versionadas quedan en Docker Hub para el
+# rollback), las imagenes huerfanas, la cache de build que lleva mas de 7 dias
+# sin usarse (de todos los proyectos) y los worktrees cliniq-build-* de builds
+# anteriores que no se alcanzaron a borrar.
+#
 # Requiere: docker login (una sola vez)
 
 param(
@@ -55,6 +61,41 @@ function Invoke-BuildAndPush {
 
     Write-Host "`nListo. Imagenes subidas:" -ForegroundColor Green
     foreach ($t in $allTags) { Write-Host "  $Image`:$t" -ForegroundColor Green }
+
+    Clear-ImagenesLocales
+}
+
+# Lo que el build deja en Docker local no se vuelve a usar: las imagenes
+# versionadas ya estan en Docker Hub. Se deja :latest. Best-effort: si algo
+# falla aqui, el build y el push ya quedaron hechos.
+function Clear-ImagenesLocales {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    Write-Host "`nLimpiando lo que el build deja en Docker local ..." -ForegroundColor DarkGray
+    $tags = @(docker images $Image --format '{{.Repository}}:{{.Tag}}' |
+        Where-Object { $_ -and $_ -ne "$Image`:latest" -and $_ -notlike '*:<none>' })
+    if ($tags.Count -gt 0) {
+        docker rmi @tags | Out-Null
+        Write-Host "  $($tags.Count) imagen(es) locales de $Image borradas (siguen en Docker Hub)." -ForegroundColor DarkGray
+    }
+    docker image prune -f | Out-Null
+    # Cache sin usar hace mas de 7 dias; la reciente se deja para que el proximo build sea rapido.
+    docker builder prune -f --filter "until=168h" | Out-Null
+    $ErrorActionPreference = $prevEap
+}
+
+# Worktrees temporales de builds -Commit anteriores que no se alcanzaron a
+# borrar (Windows a veces deja la carpeta por rutas largas o archivos abiertos).
+function Clear-RestosDeBuilds {
+    $prevEap = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    Get-ChildItem -Path ([System.IO.Path]::GetTempPath()) -Directory -Filter 'cliniq-build-*' -ErrorAction SilentlyContinue |
+        ForEach-Object {
+            Write-Host "Borrando restos de un build anterior: $($_.FullName)" -ForegroundColor DarkGray
+            Remove-Item -LiteralPath ("\\?\" + $_.FullName) -Recurse -Force -ErrorAction SilentlyContinue
+        }
+    git worktree prune
+    $ErrorActionPreference = $prevEap
 }
 
 Set-Location -Path $PSScriptRoot
@@ -85,8 +126,7 @@ if ($Commit) {
     }
 
     $tempDir = Join-Path ([System.IO.Path]::GetTempPath()) "cliniq-build-$shaCorto"
-    git worktree prune
-    if (Test-Path $tempDir) { Remove-Item -Recurse -Force $tempDir }
+    Clear-RestosDeBuilds
 
     Write-Host "Creando worktree temporal en $tempDir para el commit $shaCorto (tu frontend/ actual no se toca) ..." -ForegroundColor Cyan
     git worktree add --detach $tempDir $sha
@@ -109,7 +149,9 @@ if ($Commit) {
         $ErrorActionPreference = "Continue"
         git worktree remove --force $tempDir
         $ErrorActionPreference = $prevEap
-        if (Test-Path $tempDir) { Remove-Item -Recurse -Force $tempDir -ErrorAction SilentlyContinue }
+        # \\?\ para que Windows no falle con rutas largas.
+        if (Test-Path $tempDir) { Remove-Item -LiteralPath ("\\?\" + $tempDir) -Recurse -Force -ErrorAction SilentlyContinue }
+        git worktree prune
     }
 } else {
     # ── Modo default: buildea tu frontend/ tal cual esta en disco, solo si

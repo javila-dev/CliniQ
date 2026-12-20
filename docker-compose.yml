@@ -73,6 +73,12 @@ services:
       dockerfile: Dockerfile
       target: development
     container_name: cliniq_frontend
+    # En el día a día el front corre nativo (frontend/dev-local.ps1, Turbopack): en
+    # Docker sobre Windows cada página tardaba minutos en compilar. Este servicio
+    # solo arranca con --profile front-docker o con las pruebas e2e.
+    profiles:
+      - front-docker
+      - e2e
     restart: unless-stopped
     working_dir: /app
     # next dev directo: `pnpm run` verifica las dependencias al arrancar, ve que

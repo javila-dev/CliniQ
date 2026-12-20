@@ -84,10 +84,9 @@ const nextConfig: NextConfig = {
       { source: '/registro/:token*', headers: [{ key: 'Content-Security-Policy', value: CSP_APLICADA }] },
     ]
   },
-  // `dev` corre en Webpack (ver package.json), no en Turbopack: su watcher nativo
-  // no detecta cambios en el volumen montado de Docker en Windows (bug conocido de
-  // Next 15 - vercel/next.js#68255), ni con `watchOptions.pollIntervalMs` abajo.
-  // Este bloque queda listo para cuando se resuelva río arriba.
+  // Turbopack se usa en el front nativo (dev-local.ps1, `next dev --turbopack`).
+  // Dentro de Docker en Windows sigue en Webpack: el watcher de Turbopack no ve
+  // cambios en el volumen montado (bug de Next 15 - vercel/next.js#68255).
   experimental: {
     turbo: {
       resolveAlias: {
