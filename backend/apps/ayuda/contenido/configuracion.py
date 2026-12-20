@@ -265,6 +265,62 @@ una llamada de confirmación la misma mañana para los procedimientos largos.
 """,
     },
     {
+        "slug": "aviso-al-profesional-paciente-listo",
+        "categoria": "configuracion",
+        "titulo": "Avisar al profesional por WhatsApp cuando su paciente está listo",
+        "resumen": "Cómo activar el WhatsApp que le avisa al profesional que recepción terminó de preparar a su paciente, cuándo sale y qué revisar si no le llega.",
+        "area": "configuracion",
+        "keywords": "aviso, whatsapp, profesional, paciente listo, recepción, sala de espera, llegó, notificación",
+        "destacado": False,
+        "contenido": """
+Cuando recepción termina de preparar al paciente, CliniQ le puede escribir al
+profesional por WhatsApp para que sepa que ya lo puede atender, aunque no tenga
+abierta la pantalla de Atenciones.
+
+## Cómo se activa
+
+En **Configuración → Recepción → Pasos de recepción**, en *Aviso al
+profesional*, enciende *Avisar al profesional cuando su paciente esté listo*.
+Viene apagado.
+
+El aviso llega al **teléfono registrado en el usuario** del profesional. Si a
+alguien le falta el teléfono o no es válido, la misma pantalla lo muestra debajo
+del interruptor: complétalo en **Configuración → Usuarios** (o el profesional,
+desde *Mi perfil*). Elige el indicativo del país si el número no es de Colombia.
+
+## Cuándo sale
+
+Sale una sola vez por cita, cuando el paciente queda **listo para atención**:
+
+- recepción ya lo recibió (la cita está *en espera*);
+- terminó los pasos que tu clínica tiene encendidos: verificación de identidad,
+  pago y firma de asistencia;
+- el paciente ya firmó sus consentimientos.
+
+Llega con el último de esos pasos, sea cual sea. La firma del profesional en el
+consentimiento no cuenta: la hace él al iniciar la atención.
+
+Si después de avisar le cambian el profesional a la cita, el nuevo profesional
+recibe su propio aviso.
+
+## Qué dice el mensaje
+
+El nombre del paciente, la hora de la cita y lo que le corresponde hoy: el
+tratamiento con su número de sesión (por ejemplo, *Depilación láser, sesión 3 de
+6*) o el procedimiento de la cita. No incluye datos de la historia clínica. Sale desde el número de CliniQ y **no gasta envíos de WhatsApp de
+tu plan**.
+
+## Si al profesional no le llega
+
+1. Revisa que el interruptor esté encendido.
+2. Revisa el teléfono en su usuario: indicativo y dígitos.
+3. Revisa que el paciente haya completado todos los pasos de recepción: mientras
+   falte uno (por ejemplo, el pago), el aviso no sale.
+4. El aviso es solo para citas del día. Si recibes un paciente de una cita de
+   otro día, no se envía.
+""",
+    },
+    {
         "slug": "que-pestanas-mostrar-en-historia-y-atencion",
         "categoria": "configuracion",
         "titulo": "Qué pestañas mostrar en la historia y en la atención",

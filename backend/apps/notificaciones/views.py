@@ -365,3 +365,21 @@ class AdminWhatsappNumeroAccionView(APIView):
             clinica=clinica,
         )
         return Response({**extra, "detalle": numero_propio.detalle_admin(clinica)})
+
+
+class AvisoPacienteListoProfesionalesView(APIView):
+    """GET: profesionales activos de la clínica activa que no recibirían el aviso
+    "tu paciente está listo" porque su teléfono falta o no es válido. Lo usa la
+    fila del interruptor en Configuración → Atención."""
+
+    permission_classes = (RequirePermission("clinicas.editar"),)
+
+    def get(self, request, *args, **kwargs):
+        from apps.notificaciones.aviso_paciente_listo import profesionales_sin_telefono
+
+        clinica = get_clinica_activa(request)
+        if clinica is None:
+            return Response(
+                {"error": "No hay una clínica activa.", "code": "SIN_CLINICA"}, status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response({"sin_telefono": profesionales_sin_telefono(clinica)})

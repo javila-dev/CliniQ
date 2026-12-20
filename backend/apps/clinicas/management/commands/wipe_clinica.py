@@ -71,6 +71,7 @@ TENANT_SCOPES: dict[str, str] = {
     "agenda.CitaCheckinOTP": "cita__sede__clinica_id",
     "agenda.ConfirmacionToken": "cita__sede__clinica_id",
     "agenda.RegistroConfirmacion": "cita__sede__clinica_id",
+    "notificaciones.AvisoPacienteListo": "cita__sede__clinica_id",
     "agenda.Cita": "sede__clinica_id",
     "agenda.BloqueoAgenda": "clinica_id",
     # --- Pacientes ---

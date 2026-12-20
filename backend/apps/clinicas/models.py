@@ -203,6 +203,13 @@ class Clinica(BaseModel):
         default=0,
         help_text="Días de gracia después del vencimiento antes de bloquear la agenda.",
     )
+    avisar_profesional_paciente_listo = models.BooleanField(
+        default=False,
+        help_text=(
+            "Si True, CliniQ le escribe por WhatsApp al profesional (a su teléfono "
+            "de usuario) cuando recepción termina de preparar a su paciente."
+        ),
+    )
     preparacion = models.JSONField(
         default=dict,
         blank=True,

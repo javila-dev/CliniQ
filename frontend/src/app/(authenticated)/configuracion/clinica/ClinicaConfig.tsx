@@ -22,6 +22,7 @@ import { PageHeader } from '@/components/shared/PageHeader'
 import { FiltroProfesionalesPorProcedimiento } from '@/components/configuracion/FiltroProfesionalesPorProcedimiento'
 import { FlujoRecepcionEditor } from '@/components/configuracion/FlujoRecepcionEditor'
 import { BloqueoPorMora } from '@/components/configuracion/BloqueoPorMora'
+import { AvisoPacienteListo } from '@/components/configuracion/AvisoPacienteListo'
 import {
   avisarGuardado, BarraGuardado, FilaAjuste, NotaAjuste, SeccionAjustes, SelectAjuste, VacioAjustes,
 } from '@/components/configuracion/ajustes'
@@ -514,6 +515,19 @@ export function ClinicaConfig({
                     clinicaId={clinicaId}
                     activo={clinica?.bloquear_agenda_por_deuda ?? false}
                     diasGracia={clinica?.dias_gracia_deuda ?? 0}
+                    puedeEditar={isAdmin}
+                  />
+                </SeccionAjustes>
+              )}
+
+              {clinicaId && (
+                <SeccionAjustes
+                  titulo="Aviso al profesional"
+                  descripcion="Para que el profesional sepa por WhatsApp que su paciente ya pasó por recepción."
+                >
+                  <AvisoPacienteListo
+                    clinicaId={clinicaId}
+                    activo={clinica?.avisar_profesional_paciente_listo ?? false}
                     puedeEditar={isAdmin}
                   />
                 </SeccionAjustes>
