@@ -727,6 +727,7 @@ class CitaViewSet(ModelViewSet):
         quedaba completada con la cita en curso y la atención se trababa; al
         recargar se creaba una nota nueva vacía (AT-03). Es idempotente.
         """
+        from apps.historia_clinica import tipos_historia
         from apps.historia_clinica.autoria import exigir_documentable
         from apps.historia_clinica.models import NotaClinica
         from apps.protocolos.models import SesionProcedimiento
@@ -746,8 +747,7 @@ class CitaViewSet(ModelViewSet):
                         raise PermissionDenied("Solo quien atiende esta cita puede cerrar la atención.")
                     for abierta in borradores:
                         exigir_documentable(request.user, abierta, en_borrador=False)
-                        abierta.estado = NotaClinica.EstadoNota.COMPLETADA
-                        abierta.save(update_fields=["estado", "updated_at"])
+                        tipos_historia.cerrar_nota(abierta)
                         registrar_accion(request, "nota.completar", abierta, {"historia_id": str(abierta.historia_id)})
                 return Response(CitaSerializer(cita).data, status=status.HTTP_200_OK)
             if not puede_atender_la_cita(request.user, cita):
@@ -761,6 +761,9 @@ class CitaViewSet(ModelViewSet):
             if nota is None:
                 raise ValidationError({"error": "La atención no tiene nota.", "code": "NOTA_REQUERIDA"})
             exigir_documentable(request.user, nota, en_borrador=False)
+            # Los campos obligatorios del tipo de historia, antes de tocar la sesión.
+            if nota.estado == NotaClinica.EstadoNota.BORRADOR:
+                tipos_historia.exigir_completa(nota)
 
             # Cerrada mucho después (Por cerrar): la sesión y el fin real son los
             # de la cita, no los del día en que alguien se acordó de cerrarla.
@@ -790,10 +793,15 @@ class CitaViewSet(ModelViewSet):
                     transaction.set_rollback(True)
                     return Response({"error": str(exc), "code": exc.code, **exc.extra}, status=status.HTTP_400_BAD_REQUEST)
 
-            # Todas las notas de la cita se cierran: un borrador duplicado no queda abierto.
+            # Todas las notas de la cita se cierran: un borrador duplicado no queda
+            # abierto. Los obligatorios se exigen solo en la nota de la atención.
             for abierta in notas.filter(estado=NotaClinica.EstadoNota.BORRADOR):
+                if abierta.pk == nota.pk:
+                    tipos_historia.cerrar_nota(abierta)
+                    continue
+                campos = tipos_historia.fijar_definicion(abierta)
                 abierta.estado = NotaClinica.EstadoNota.COMPLETADA
-                abierta.save(update_fields=["estado", "updated_at"])
+                abierta.save(update_fields=["estado", "updated_at", *campos])
 
             cita.estado = Cita.Estado.COMPLETADA
             update_fields = ["estado", "updated_at"]

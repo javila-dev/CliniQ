@@ -82,6 +82,45 @@ class HistoriaClinica(BaseModel):
         return historia
 
 
+class TipoHistoria(BaseModel):
+    """Qué se llena en una nota: las secciones del tipo, en orden. Las arma la
+    clínica en un editor (docs/plan-tipos-de-historia.md); la estructura de
+    `secciones` y su validación viven en tipos_historia.py."""
+
+    class Uso(models.TextChoices):
+        ATENCION = "atencion", "Atención"
+        COTIZACION = "cotizacion", "Cotización"
+
+    class Vista(models.TextChoices):
+        """Cómo se ve la atención con este tipo: la vista va con la plantilla."""
+        SENCILLA = "sencilla", "Sencilla"
+        INTERMEDIA = "intermedia", "Intermedia"
+        COMPLETA = "completa", "Completa"
+
+    clinica = models.ForeignKey(
+        "clinicas.Clinica",
+        on_delete=models.CASCADE,
+        related_name="tipos_historia",
+    )
+    nombre = models.CharField(max_length=80)
+    uso = models.CharField(max_length=12, choices=Uso.choices, default=Uso.ATENCION)
+    secciones = models.JSONField(default=list, blank=True)
+    # Solo cuenta en los de atención; la valoración de la cotización es un modal.
+    vista = models.CharField(max_length=10, choices=Vista.choices, default=Vista.COMPLETA)
+    # Para quién se propone al abrir una atención: primero el servicio de la
+    # cita, después el rol de quien atiende (tipos_historia.tipo_propuesto).
+    roles = models.ManyToManyField("users.Rol", blank=True, related_name="tipos_historia")
+    servicios = models.ManyToManyField("clinicas.Servicio", blank=True, related_name="tipos_historia")
+    orden = models.PositiveSmallIntegerField(default=1)
+
+    class Meta:
+        db_table = "tipos_historia"
+        ordering = ["uso", "orden", "nombre"]
+
+    def __str__(self) -> str:
+        return self.nombre
+
+
 class NotaClinica(BaseModel):
     class EstadoNota(models.TextChoices):
         BORRADOR = "borrador", "Borrador"
@@ -128,6 +167,24 @@ class NotaClinica(BaseModel):
     # Las notas anteriores quedan en False y arman su lista la primera vez, con
     # los diagramas del procedimiento, que es lo que mostraban antes.
     zonas_inicializadas = models.BooleanField(default=False)
+    # Tipo de historia (null en las notas anteriores y en las evoluciones). Al
+    # cerrar la nota se copian su nombre y sus secciones: si después editan el
+    # tipo, la nota se sigue leyendo como se llenó.
+    tipo_historia = models.ForeignKey(
+        TipoHistoria,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="notas",
+    )
+    # db_default: el código sin estos campos (otra rama, o el anterior al desplegar)
+    # sigue pudiendo crear notas.
+    tipo_historia_nombre = models.CharField(max_length=80, blank=True, default="", db_default="")
+    definicion = models.JSONField(null=True, blank=True)
+    # Lo que se llena en las secciones propias del tipo: {campo_id: valor}.
+    respuestas = models.JSONField(default=dict, blank=True, db_default={})
+    # Sección del sistema "Disponibilidad" (valoración comercial): días, franjas y nota.
+    disponibilidad = models.JSONField(null=True, blank=True)
 
     class Meta:
         db_table = "notas_clinicas"

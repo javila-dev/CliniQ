@@ -2,7 +2,7 @@ import { apiClient } from './client'
 import { cuerpoNumeroCliniq, enviarConConfirmacion } from '@/store/numeroCliniqStore'
 import type { Cotizacion, CotizacionEnvio, CreateCotizacionRequest, EntregarObsequioRequest, EstadoAutorizacionCotizacion, EstadoComercial, EstadoCotizacion, HistorialSesionesCotizacion, ItemCotizacion, MotivoDescarte, PreciosCampanaMap, SesionesCotizacion, SolicitudAutorizacionPrecio, CatalogoVendido, TerminarVentaRequest, Venta, VistaPreviaTerminacion } from '@/types/cotizaciones'
 import type { Consentimiento } from '@/types/consentimientos'
-import type { NotaClinica } from '@/types/historia'
+import type { AntecedentePaciente, AntecedentePacienteUpdate, NotaClinica } from '@/types/historia'
 import type { Paginated } from '@/types/common'
 
 export interface ConsentimientoPendienteCotizacion {
@@ -129,6 +129,24 @@ export const cotizacionesApi = {
   notaClinica: async (id: string): Promise<NotaClinica> => {
     const res = await apiClient.post<NotaClinica>(`/cotizaciones/${id}/nota_clinica/`)
     return res.data
+  },
+
+  // Antecedentes del paciente desde la valoración: quien cotiza los llena aunque
+  // su rol no tenga los permisos de antecedentes. null si aún no hay.
+  antecedentes: {
+    get: async (id: string): Promise<AntecedentePaciente | null> => {
+      try {
+        const res = await apiClient.get<AntecedentePaciente>(`/cotizaciones/${id}/antecedentes/`)
+        return res.data
+      } catch (err: any) {
+        if (err?.response?.status === 404) return null
+        throw err
+      }
+    },
+    upsert: async (id: string, data: AntecedentePacienteUpdate): Promise<AntecedentePaciente> => {
+      const res = await apiClient.patch<AntecedentePaciente>(`/cotizaciones/${id}/antecedentes/`, data)
+      return res.data
+    },
   },
 
   pdfUrl: (id: string): string => `/cotizaciones/${id}/pdf/`,

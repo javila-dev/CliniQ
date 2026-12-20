@@ -3,10 +3,11 @@ from decimal import Decimal
 
 from rest_framework import serializers
 
-from apps.clinicas.models import Sede
+from apps.clinicas.models import Sede, Servicio
 from apps.core.storage import get_signed_url
 from apps.inventario.models import Insumo
 from apps.users.authorization import atiende_solo_lo_propio
+from apps.users.models import Rol
 from apps.users.permissions import get_clinica_activa
 from apps.historia_clinica.autoria import puede_modificar_examen
 from apps.historia_clinica.models import (
@@ -21,7 +22,9 @@ from apps.historia_clinica.models import (
     OrdenMedicaAuditoria,
     PlantillaOrden,
     ResultadoExamen,
+    TipoHistoria,
 )
+from apps.historia_clinica import tipos_historia
 from apps.core.clinica_scope import AcotadoAClinicaMixin
 
 
@@ -265,6 +268,13 @@ class NotaClinicaSerializer(serializers.ModelSerializer):
     otros_registros = serializers.SerializerMethodField()
     # Evolución escrita en la historia, fuera de una atención: sin cita ni cotización.
     es_evolucion = serializers.SerializerMethodField()
+    # Tipo de historia (docs/plan-tipos-de-historia.md): su nombre y sus secciones,
+    # las de la copia si la nota ya cerró o las vigentes del tipo si sigue abierta.
+    tipo_historia_nombre = serializers.SerializerMethodField()
+    secciones = serializers.SerializerMethodField()
+    # Con qué vista se atiende: la de su tipo (plantilla).
+    vista = serializers.SerializerMethodField()
+    origen_tipo = serializers.SerializerMethodField()
 
     class Meta:
         model = NotaClinica
@@ -275,6 +285,13 @@ class NotaClinicaSerializer(serializers.ModelSerializer):
             "cotizacion",
             "es_evolucion",
             "estado",
+            "tipo_historia",
+            "tipo_historia_nombre",
+            "secciones",
+            "vista",
+            "origen_tipo",
+            "respuestas",
+            "disponibilidad",
             "motivo_consulta",
             "plan_manejo",
             "profesional_nombre",
@@ -289,6 +306,9 @@ class NotaClinicaSerializer(serializers.ModelSerializer):
         read_only_fields = (
             "id",
             "estado",
+            "tipo_historia",
+            "respuestas",
+            "disponibilidad",
             "profesional_nombre",
             "servicio_nombre",
             "fotos",
@@ -316,6 +336,20 @@ class NotaClinicaSerializer(serializers.ModelSerializer):
     def get_es_evolucion(self, obj):
         return not obj.cita_id and not obj.cotizacion_id
 
+    def get_tipo_historia_nombre(self, obj):
+        if obj.tipo_historia_nombre:
+            return obj.tipo_historia_nombre
+        return obj.tipo_historia.nombre if obj.tipo_historia_id else ""
+
+    def get_secciones(self, obj):
+        return tipos_historia.secciones_de_nota(obj)
+
+    def get_vista(self, obj):
+        return obj.tipo_historia.vista if obj.tipo_historia_id else TipoHistoria.Vista.COMPLETA
+
+    def get_origen_tipo(self, obj):
+        return tipos_historia.origen_del_tipo(obj)
+
     def get_profesional_nombre(self, obj):
         if obj.cita_id and obj.cita.profesional_id:
             return obj.cita.profesional.nombre_completo
@@ -342,15 +376,40 @@ class NotaClinicaSerializer(serializers.ModelSerializer):
 
 
 class NotaClinicaUpdateSerializer(serializers.ModelSerializer):
-    """Serializer para auto-guardado parcial por tab (PATCH)."""
+    """Serializer para auto-guardado parcial por tab (PATCH).
+
+    `respuestas` se mezcla con lo guardado: cada campo se guarda solo, sin pisar
+    los demás; un valor vacío borra esa respuesta. `tipo_historia` se cambia
+    mientras la nota está abierta, por otro tipo activo del mismo uso."""
+
+    respuestas = serializers.JSONField(required=False)
+    disponibilidad = serializers.JSONField(required=False, allow_null=True)
 
     class Meta:
         model = NotaClinica
-        fields = ("motivo_consulta", "plan_manejo")
+        fields = ("motivo_consulta", "plan_manejo", "tipo_historia", "respuestas", "disponibilidad")
+
+    def validate_tipo_historia(self, tipo):
+        nota = self.instance
+        if tipo is None:
+            raise serializers.ValidationError("Elige un tipo de historia.")
+        uso = TipoHistoria.Uso.COTIZACION if nota.cotizacion_id else TipoHistoria.Uso.ATENCION
+        if not nota.cita_id and not nota.cotizacion_id:
+            raise serializers.ValidationError("Las evoluciones no llevan tipo de historia.")
+        if tipo.clinica_id != nota.historia.clinica_id or tipo.uso != uso or not tipo.activo:
+            raise serializers.ValidationError("Ese tipo de historia no se puede usar aquí.")
+        return tipo
 
     def validate(self, attrs):
         if self.instance and self.instance.estado == NotaClinica.EstadoNota.COMPLETADA:
             raise serializers.ValidationError({"estado": "No se puede editar una nota ya completada."})
+        tipo = attrs.get("tipo_historia", self.instance.tipo_historia)
+        if "respuestas" in attrs:
+            if tipo is None:
+                raise serializers.ValidationError({"respuestas": "Esta nota no tiene tipo de historia."})
+            attrs["respuestas"] = tipos_historia.aplicar_respuestas(self.instance.respuestas, attrs["respuestas"], tipo.secciones)
+        if "disponibilidad" in attrs:
+            attrs["disponibilidad"] = tipos_historia.limpiar_disponibilidad(attrs["disponibilidad"])
         return attrs
 
 
@@ -851,4 +910,45 @@ class AnotacionZonaSerializer(serializers.ModelSerializer):
         if nota and request.user.rol != "superadmin":
             if nota.historia.clinica_id != request.user.clinica_id:
                 raise serializers.ValidationError({"nota": "La nota no pertenece a tu clinica."})
+        return attrs
+
+
+class TipoHistoriaSerializer(serializers.ModelSerializer):
+    """Un tipo de historia con sus secciones (ver tipos_historia.py). Al editar, lo
+    propio que desaparece vuelve archivado."""
+
+    roles = serializers.PrimaryKeyRelatedField(many=True, required=False, queryset=Rol.objects.none())
+    servicios = serializers.PrimaryKeyRelatedField(many=True, required=False, queryset=Servicio.objects.none())
+
+    class Meta:
+        model = TipoHistoria
+        fields = ("id", "nombre", "uso", "vista", "secciones", "roles", "servicios", "orden", "activo", "created_at", "updated_at")
+        read_only_fields = ("id", "created_at", "updated_at")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        request = self.context.get("request")
+        clinica = get_clinica_activa(request) if request else None
+        self.fields["roles"].child_relation.queryset = Rol.objects.filter(clinica=clinica)
+        self.fields["servicios"].child_relation.queryset = Servicio.objects.filter(clinica=clinica)
+
+    def validate_nombre(self, nombre):
+        nombre = nombre.strip()
+        if not nombre:
+            raise serializers.ValidationError("Ponle un nombre.")
+        return nombre
+
+    def validate(self, attrs):
+        uso = attrs.get("uso", self.instance.uso if self.instance else TipoHistoria.Uso.ATENCION)
+        if self.instance and uso != self.instance.uso and self.instance.notas.exists():
+            raise serializers.ValidationError({"uso": "Este tipo ya tiene notas: no se puede cambiar dónde se usa."})
+        if "secciones" in attrs or not self.instance:
+            anteriores = self.instance.secciones if self.instance else None
+            attrs["secciones"] = tipos_historia.normalizar_secciones(attrs.get("secciones", []), uso, anteriores)
+        if uso == TipoHistoria.Uso.COTIZACION and (attrs.get("roles") or attrs.get("servicios")):
+            raise serializers.ValidationError({"roles": "La valoración de la cotización no se asigna por rol ni por servicio."})
+        if self.instance and attrs.get("activo") is False:
+            otros = TipoHistoria.objects.filter(clinica=self.instance.clinica, uso=uso, activo=True).exclude(pk=self.instance.pk)
+            if not otros.exists():
+                raise serializers.ValidationError({"activo": "Debe quedar al menos un tipo activo."})
         return attrs

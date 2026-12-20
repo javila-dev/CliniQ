@@ -281,8 +281,9 @@ campos que nunca usa.
 
 - **Configuración → Historia clínica**: qué pestañas se ven al consultar la
   historia completa de un paciente.
-- **Configuración → Pantalla de atención**: qué pestañas ve el profesional
-  mientras está atendiendo.
+- **Configuración → Tipos de historia**: qué secciones ve el profesional
+  mientras está atendiendo, según el tipo de historia (General, Cosmetología,
+  Nutrición…). Ver el artículo «Tipos de historia: qué se llena en cada atención».
 
 Son separadas a propósito. Durante la consulta conviene mostrar poco y en orden;
 al revisar la historia, conviene poder ver todo.
@@ -314,6 +315,96 @@ mostrarse. Si la vuelves a encender, la información sigue ahí.
 
 > Una pantalla de atención con cuatro pestañas bien elegidas se llena completa en
 > cada consulta. Una con nueve se llena a medias en todas.
+""",
+    },
+    {
+        "slug": "tipos-de-historia",
+        "categoria": "configuracion",
+        "titulo": "Tipos de historia: qué se llena en cada atención",
+        "resumen": "Cómo armar una historia distinta para cada disciplina (médica, cosmetología, nutrición), con campos propios y obligatorios, y la valoración que se llena al vender.",
+        "area": "configuracion",
+        "keywords": "tipos de historia, historia por disciplina, cosmetología, nutrición, médica, valoración comercial, campos, obligatorios, secciones, plantilla, fotos por ángulo, disponibilidad",
+        "destacado": False,
+        "contenido": """
+No todas las atenciones se documentan igual: una consulta médica, una limpieza
+facial y un control de nutrición piden cosas distintas. En **Configuración →
+Tipos de historia** se define qué se llena en cada caso.
+
+## Qué es un tipo de historia
+
+Un tipo es una lista ordenada de **secciones**:
+
+- **Del sistema**: las pestañas de siempre (Motivo de consulta, Antecedentes,
+  Seguimiento, Fotos, Zonas…). Se ponen, se quitan, se ordenan y se renombran.
+- **Propias**: las que arma la clínica, con sus campos. Hay siete tipos de campo:
+  texto corto, texto largo, una opción, varias opciones, número (con unidad),
+  sí/no y fecha. Cada campo puede ser **obligatorio** y llevar una ayuda corta.
+
+Para empezar rápido, usa **Agregar → desde plantilla** (Médica, Cosmetología,
+Nutrición o Valoración comercial) y ajústala. **Vista previa** muestra el tipo
+tal como lo verá el profesional.
+
+## Cuál se usa en cada atención
+
+En **Se propone para** eliges los servicios y los roles de cada tipo. Al abrir la
+atención, CliniQ propone:
+
+1. el tipo del **servicio** de la cita;
+2. si no hay, el del **rol** del profesional;
+3. si no, el primero de la lista.
+
+Para no marcar uno por uno los procedimientos de un tratamiento, en **Elegir**
+de Servicios marca el tratamiento: se marcan todos sus procedimientos, y luego
+puedes quitar los que no correspondan. Las sesiones de un tratamiento se agendan
+con su procedimiento, así que el tipo sale del procedimiento de cada sesión.
+
+Si la clínica tiene más de un tipo, el profesional puede cambiarlo mientras la
+atención está abierta, por ejemplo si un servicio quedó mal configurado. Lo que
+ya escribió no se pierde.
+
+## La vista al atender
+
+Cada tipo de atención dice también **cómo se ve** la pantalla:
+
+- **Sencilla**: la hoja del paquete y la sesión de hoy paso a paso.
+- **Intermedia**: un formulario en una página con todas las secciones, un índice
+  para saltar entre ellas y las alergias del paciente arriba.
+- **Completa**: pestañas por sección, con el panel del paciente y su historial.
+
+La vista va con el tipo: al cambiar de tipo en la atención, cambia también la
+vista. Exámenes, órdenes, insumos, medidas y antecedentes se abren en un panel
+lateral en las vistas sencilla e intermedia.
+
+## Campos obligatorios
+
+La atención no se cierra si falta un campo obligatorio: CliniQ dice cuáles
+faltan y lleva a la sección, en cualquiera de las tres vistas.
+
+## Editar un tipo sin dañar lo ya escrito
+
+Al cerrar una atención, la nota guarda una copia del tipo tal como estaba. Si
+después renombras, reordenas o quitas campos, las notas anteriores se siguen
+leyendo como se llenaron. Quitar un campo no borra lo que ya se escribió.
+
+Los tipos no se borran: se **desactivan**. Siempre queda al menos uno activo.
+
+## La valoración de la venta
+
+Los tipos que se usan **en la cotización** se llenan desde el botón
+**Valoración** de una venta, sin necesitar permisos clínicos. Puede llevar:
+
+- **Protocolo vendido**: lo que se vendió, solo lectura.
+- **Disponibilidad**: días y franja en que el paciente puede venir. Se muestra en
+  el seguimiento de sesiones de la venta y al agendar sus citas.
+- **Fotos en ángulos**: una casilla por ángulo (frente, perfiles…). Los ángulos
+  se definen en la sección Fotos del tipo; también sirven en la atención.
+
+La valoración queda en la historia del paciente y sale en el PDF.
+
+## En el PDF
+
+Cada nota sale con su tipo («Atención · Cosmetología») y las secciones propias
+como «campo: valor». Solo se imprime lo que tiene contenido.
 """,
     },
     {

@@ -2,7 +2,6 @@
 
 import { PageHeader } from '@/components/shared/PageHeader'
 import { PestanasClinicaAjustes } from '@/components/configuracion/PestanasClinicaAjustes'
-import { VistaAtencionAjuste } from '@/components/configuracion/VistaAtencionAjuste'
 
 export default function ConfiguracionAtencionPage() {
   return (
@@ -10,9 +9,8 @@ export default function ConfiguracionAtencionPage() {
       <PageHeader
         helpSlug="que-pestanas-mostrar-en-historia-y-atencion"
         title="Pantalla del profesional"
-        description="Con qué vista atiende tu equipo y qué pestañas se muestran al atender y en la historia del paciente."
+        description="Qué pestañas se muestran en la historia del paciente. La vista y los campos al atender van en cada tipo de historia."
       />
-      <VistaAtencionAjuste />
       <PestanasClinicaAjustes />
     </div>
   )

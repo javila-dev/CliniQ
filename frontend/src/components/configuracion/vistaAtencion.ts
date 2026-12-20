@@ -1,30 +1,18 @@
-import type { VistaAtencion } from '@/types/usuarios'
+import type { VistaPlantilla } from '@/types/historia'
 
-// Textos de la vista de la atención, iguales en Pantalla del profesional, roles
-// y usuarios. Se elige por niveles: clínica → rol → usuario, y cada uno manda
-// sobre el anterior (docs/plan-atencion-sencilla.md).
+// La vista de la atención va con la plantilla (tipo de historia): cada una dice
+// qué se llena y cómo se ve. En la atención se cambia de plantilla, no de vista.
 
-export const NOMBRE_VISTA: Record<VistaAtencion, string> = {
-  completa: 'Completa',
+export const VISTAS: VistaPlantilla[] = ['sencilla', 'intermedia', 'completa']
+
+export const NOMBRE_VISTA: Record<VistaPlantilla, string> = {
   sencilla: 'Sencilla',
+  intermedia: 'Intermedia',
+  completa: 'Completa',
 }
 
-export const DESCRIPCION_VISTA: Record<VistaAtencion, string> = {
-  completa: 'Historia clínica con pestañas: motivo, antecedentes, exámenes, órdenes, fotos y zonas.',
-  sencilla: 'La hoja del paquete en una sola pantalla: qué se hizo, dónde, y listo.',
+export const DESCRIPCION_VISTA: Record<VistaPlantilla, string> = {
+  sencilla: 'La hoja del paquete y la sesión de hoy paso a paso, en una sola pantalla.',
+  intermedia: 'Un formulario en una página con todas las secciones y un índice para saltar entre ellas.',
+  completa: 'Pestañas por sección, con el panel del paciente y su historial al lado.',
 }
-
-/** Valor de la lista para "usar la del nivel anterior" (en la API es null). */
-export const HEREDAR = 'heredar'
-
-/** Opciones para un rol o un usuario: la primera hereda y dice qué vista resulta. */
-export function opcionesVista(heredada: VistaAtencion, deDonde: 'de la clínica' | 'de su rol') {
-  return [
-    { value: HEREDAR, label: `La ${deDonde} (${NOMBRE_VISTA[heredada].toLowerCase()})` },
-    { value: 'sencilla', label: NOMBRE_VISTA.sencilla },
-    { value: 'completa', label: NOMBRE_VISTA.completa },
-  ]
-}
-
-export const aValorLista = (vista: VistaAtencion | null | undefined) => vista ?? HEREDAR
-export const deValorLista = (valor: string): VistaAtencion | null => (valor === HEREDAR ? null : (valor as VistaAtencion))

@@ -634,7 +634,7 @@
       <table style="width:100%; border-collapse:collapse;">
         <tr>
           <td style="vertical-align:top;">
-            <div class="atencion-num">{% if nota.es_evolucion %}Evolución{% else %}Atención{% endif %}</div>
+            <div class="atencion-num">{% if nota.es_evolucion %}Evolución{% elif nota.es_valoracion %}{{ nota.tipo|default:"Valoración" }}{% else %}Atención{% if nota.tipo %} · {{ nota.tipo }}{% endif %}{% endif %}</div>
             <div class="atencion-fecha">{{ nota.fecha }}</div>
             <div class="atencion-meta">
               {% if nota.profesional %}Prof.: {{ nota.profesional }}{% endif %}
@@ -676,6 +676,25 @@
       {% if nota.plan_manejo %}
       <div class="atencion-section-title">Plan de manejo</div>
       <div class="atencion-text">{{ nota.plan_manejo }}</div>
+      {% endif %}
+
+      <!-- Secciones propias del tipo de historia: "etiqueta: valor", solo lo llenado -->
+      {% for seccion in nota.secciones_propias %}
+      <div class="atencion-section-title">{{ seccion.titulo }}</div>
+      <table class="signos-table">
+        {% for campo in seccion.campos %}
+        <tr>
+          <td class="sv-label">{{ campo.etiqueta }}</td>
+          <td class="sv-value" style="white-space:pre-line; font-weight:normal;">{{ campo.valor }}</td>
+        </tr>
+        {% endfor %}
+      </table>
+      {% endfor %}
+
+      <!-- Disponibilidad (valoración de la venta) -->
+      {% if nota.disponibilidad %}
+      <div class="atencion-section-title">Disponibilidad</div>
+      <div class="atencion-text">{{ nota.disponibilidad }}</div>
       {% endif %}
 
       <!-- Zonas anotadas -->

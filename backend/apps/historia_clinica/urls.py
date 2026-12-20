@@ -8,6 +8,7 @@ from apps.historia_clinica.views import (
     NotaClinicaViewSet,
     OrdenMedicaViewSet,
     PlantillaOrdenViewSet,
+    TipoHistoriaViewSet,
     ResultadoExamenViewSet,
 )
 
@@ -22,5 +23,6 @@ router.register("plantillas-ordenes", PlantillaOrdenViewSet, basename="plantilla
 router.register("ordenes-medicas", OrdenMedicaViewSet, basename="ordenes-medicas")
 router.register("anotaciones-zona", AnotacionZonaViewSet, basename="anotaciones-zona")
 router.register("consumos-insumo", ConsumoInsumoViewSet, basename="consumos-insumo")
+router.register("tipos-historia", TipoHistoriaViewSet, basename="tipos-historia")
 
 urlpatterns = router.urls

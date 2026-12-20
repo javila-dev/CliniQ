@@ -1089,9 +1089,10 @@ function DashboardContent() {
       )}
 
       {/* Citas del día + a quién contactar: segunda fila, justo después de los KPI.
-          Si falta una de las dos, la otra ocupa todo el ancho. */}
+          Si falta una de las dos, la otra ocupa todo el ancho. Sin items-start: la
+          tarjeta de citas se estira al alto de la columna derecha y no deja hueco. */}
       {(veAgenda || canVerSeguimiento || veCumpleanos) && (
-        <div className={cn('grid grid-cols-1 gap-4 items-start', veAgenda && (canVerSeguimiento || veCumpleanos) && 'lg:grid-cols-3')}>
+        <div className={cn('grid grid-cols-1 gap-4', veAgenda && (canVerSeguimiento || veCumpleanos) && 'lg:grid-cols-3')}>
           {veAgenda && (
             <CitasHoyCard
               className={canVerSeguimiento || veCumpleanos ? 'lg:col-span-2' : undefined}
@@ -1111,10 +1112,14 @@ function DashboardContent() {
         </div>
       )}
 
-      {/* Comercial (cotizado vs vendido) + Cartera */}
-      <div className={cn('grid grid-cols-1 gap-4', canVerFinanzas && 'lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]')}>
+      {/* Comercial (cotizado vs vendido) + Cartera. Mismas columnas que la fila de
+          citas (2/3 + 1/3) para que los bordes queden alineados. */}
+      <div className={cn('grid grid-cols-1 gap-4', canVerFinanzas && veCartera && 'lg:grid-cols-3')}>
         {canVerFinanzas && (
-          <div className="bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md">
+          <div className={cn(
+            'bg-white rounded-xl border border-gray-100 shadow-sm overflow-hidden transition-all duration-200 hover:-translate-y-0.5 hover:shadow-md',
+            veCartera && 'lg:col-span-2',
+          )}>
             <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-5 py-3 border-b">
               <div className="flex items-center gap-2 min-w-0">
                 <ShoppingBag className="h-4 w-4 text-primary shrink-0" />

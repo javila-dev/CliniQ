@@ -14,7 +14,7 @@ from django.template.loader import render_to_string
 from django.utils import timezone
 from rest_framework import mixins, serializers, status
 from rest_framework.decorators import action
-from rest_framework.permissions import BasePermission
+from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.viewsets import GenericViewSet, ModelViewSet, ReadOnlyModelViewSet
@@ -28,6 +28,7 @@ from apps.historia_clinica.models import (
     FotoClinica,
     HistoriaClinica,
     NotaClinica,
+    TipoHistoria,
     OrdenMedica,
     PlantillaOrden,
     ResultadoExamen,
@@ -48,6 +49,7 @@ from apps.historia_clinica.serializers import (
     PlantillaOrdenSerializer,
     RegistrarConsumoInsumoSerializer,
     ResultadoExamenSerializer,
+    TipoHistoriaSerializer,
     generar_url_firmada_storage,
 )
 from apps.obesidad.models import MedicionAntropometrica
@@ -81,6 +83,7 @@ from apps.historia_clinica.autoria import (
     exigir_modificable_examen,
     puede_documentar,
 )
+from apps.historia_clinica import plantillas_historia, tipos_historia
 from apps.historia_clinica import zonas as zonas_nota
 from apps.users.authorization import atiende_solo_lo_propio, user_has_permission, user_is_tenant_admin
 from apps.users.permissions import IsAdmin, RequireAnyPermission, RequirePermission, get_clinica_activa
@@ -279,7 +282,7 @@ class HistoriaClinicaViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, m
         historia = self.get_object()
         notas = (
             historia.notas
-            .select_related("firmada_por", "cita", "cita__profesional")
+            .select_related("firmada_por", "cita", "cita__profesional", "tipo_historia")
             .prefetch_related("fotos", "examenes", "examenes__archivos", "ordenes")
             .all()
         )
@@ -531,6 +534,17 @@ class HistoriaClinicaViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, m
         return Response(resultado, status=status.HTTP_200_OK)
 
 
+def asignar_tipo_si_falta(nota) -> None:
+    """Una nota abierta de una cita o de una cotización sin tipo (nueva, o de antes
+    de los tipos de historia) toma el propuesto."""
+    if nota.tipo_historia_id or nota.estado != NotaClinica.EstadoNota.BORRADOR:
+        return
+    tipo = tipos_historia.tipo_para_nota(nota)
+    if tipo is not None:
+        nota.tipo_historia = tipo
+        nota.save(update_fields=["tipo_historia", "updated_at"])
+
+
 class NotaClinicaAccessPermission(BasePermission):
     """
     Crear/editar una nota clinica normalmente requiere `historia.notas.crear`.
@@ -578,6 +592,7 @@ class NotaClinicaViewSet(
         "firmada_por",
         "cita",
         "cita__profesional",
+        "tipo_historia",
     ).prefetch_related("fotos", "examenes", "examenes__archivos", "ordenes").all()
     http_method_names = ["get", "post", "patch"]
 
@@ -633,11 +648,13 @@ class NotaClinicaViewSet(
                 .first()
             )
             if existente is not None and self.check_object_permissions(request, existente) is None:
+                asignar_tipo_si_falta(existente)
                 return Response(self.get_serializer(existente).data, status=status.HTTP_200_OK)
             return super().create(request, *args, **kwargs)
 
     def perform_create(self, serializer):
-        serializer.save(estado=NotaClinica.EstadoNota.BORRADOR)
+        nota = serializer.save(estado=NotaClinica.EstadoNota.BORRADOR)
+        asignar_tipo_si_falta(nota)
 
     @action(detail=True, methods=["post"], url_path="completar")
     def completar(self, request, pk=None):
@@ -648,9 +665,9 @@ class NotaClinicaViewSet(
             return Response(NotaClinicaSerializer(nota, context={"request": request}).data, status=status.HTTP_200_OK)
         # Antes de cerrarla se guardan sus diagramas: si luego cambian los grupos
         # del procedimiento, la nota sigue mostrando los que tenía.
+        tipos_historia.exigir_completa(nota)
         zonas_nota.inicializar(nota)
-        nota.estado = NotaClinica.EstadoNota.COMPLETADA
-        nota.save(update_fields=["estado", "updated_at"])
+        tipos_historia.cerrar_nota(nota)
         registrar_accion(request, "nota.completar", nota, {"historia_id": str(nota.historia_id)})
         serializer = NotaClinicaSerializer(nota, context={"request": request})
         return Response(serializer.data, status=status.HTTP_200_OK)
@@ -1560,3 +1577,122 @@ class ConsumoInsumoViewSet(mixins.ListModelMixin, mixins.DestroyModelMixin, Gene
         puede_eliminar = user_has_permission(self.request.user, "inventario.consumo.eliminar", request=self.request)
         exigir_documentable(self.request.user, instance.nota, en_borrador=not puede_eliminar)
         eliminar_consumo_insumo(instance, self.request.user)
+
+
+class TipoHistoriaViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.CreateModelMixin,
+                          mixins.UpdateModelMixin, GenericViewSet):
+    """Tipos de historia de la clínica (docs/plan-tipos-de-historia.md). Los lee
+    quien atiende o cotiza; los edita quien edita la configuración de la clínica.
+    No se borran: se desactivan, porque las notas los referencian."""
+
+    serializer_class = TipoHistoriaSerializer
+    http_method_names = ["get", "post", "patch", "head", "options"]
+    pagination_class = None
+
+    def get_permissions(self):
+        if self.action in {"create", "partial_update", "update", "desde_plantilla", "catalogo"}:
+            return [RequirePermission("clinicas.editar")()]
+        return [IsAuthenticated()]
+
+    def _clinica(self):
+        clinica = get_clinica_activa(self.request)
+        if clinica is None:
+            raise serializers.ValidationError({"clinica": "No hay clínica activa para esta solicitud."})
+        return clinica
+
+    def _asegurar(self, clinica):
+        # Antes del primer tipo propio, los que reproducen lo de hoy: si no, la
+        # clínica perdería sus pestañas de siempre al crear uno.
+        for uso in TipoHistoria.Uso.values:
+            tipos_historia.asegurar_tipos(clinica, uso)
+
+    def get_queryset(self):
+        clinica = self._clinica()
+        if self.action == "list":
+            self._asegurar(clinica)
+        queryset = TipoHistoria.objects.filter(clinica=clinica).prefetch_related("roles", "servicios")
+        uso = self.request.query_params.get("uso")
+        if uso:
+            queryset = queryset.filter(uso=uso)
+        if self.request.query_params.get("inactivos") != "1":
+            queryset = queryset.filter(activo=True)
+        return queryset.order_by("uso", "orden", "nombre")
+
+    def _siguiente_orden(self, clinica, uso):
+        ultimo = TipoHistoria.objects.filter(clinica=clinica, uso=uso).order_by("-orden").values_list("orden", flat=True).first()
+        return (ultimo or 0) + 1
+
+    def perform_create(self, serializer):
+        clinica = self._clinica()
+        self._asegurar(clinica)
+        uso = serializer.validated_data.get("uso", TipoHistoria.Uso.ATENCION)
+        tipo = serializer.save(clinica=clinica, orden=self._siguiente_orden(clinica, uso))
+        registrar_accion(self.request, "tipo_historia.crear", tipo, {"nombre": tipo.nombre})
+
+    def perform_update(self, serializer):
+        tipo = serializer.save()
+        registrar_accion(self.request, "tipo_historia.editar", tipo, {"nombre": tipo.nombre})
+
+    @action(detail=False, methods=["get"], url_path="plantillas")
+    def plantillas(self, request):
+        return Response(plantillas_historia.listar())
+
+    @action(detail=False, methods=["post"], url_path="desde_plantilla")
+    def desde_plantilla(self, request):
+        clave = request.data.get("plantilla")
+        if clave not in plantillas_historia.PLANTILLAS:
+            raise serializers.ValidationError({"plantilla": "Plantilla desconocida."})
+        plantilla = plantillas_historia.PLANTILLAS[clave]
+        clinica = self._clinica()
+        self._asegurar(clinica)
+        nombre = (request.data.get("nombre") or plantilla["nombre"]).strip()[:80] or plantilla["nombre"]
+        tipo = TipoHistoria.objects.create(
+            clinica=clinica,
+            nombre=nombre,
+            uso=plantilla["uso"],
+            secciones=plantillas_historia.secciones_de(clave),
+            vista=plantilla.get("vista", TipoHistoria.Vista.COMPLETA),
+            orden=self._siguiente_orden(clinica, plantilla["uso"]),
+        )
+        registrar_accion(request, "tipo_historia.crear", tipo, {"nombre": tipo.nombre, "plantilla": clave})
+        return Response(self.get_serializer(tipo).data, status=status.HTTP_201_CREATED)
+
+    @action(detail=False, methods=["get"], url_path="catalogo")
+    def catalogo(self, request):
+        """Lo que el editor ofrece: secciones del sistema por uso, tipos de campo, y
+        los roles y servicios de la clínica para proponer el tipo. Van aquí y no
+        en sus listados, que piden permisos de ver roles o el catálogo.
+        Los tratamientos son un atajo para elegir de una vez sus procedimientos:
+        el tipo se sigue proponiendo por servicio."""
+        from apps.clinicas.models import Servicio, TratamientoCatalogo
+        from apps.users.models import Rol
+
+        clinica = self._clinica()
+        tratamientos = (
+            TratamientoCatalogo.objects.filter(clinica=clinica, activo=True)
+            .prefetch_related("items")
+            .order_by("nombre")
+        )
+        return Response({
+            "roles": [
+                {"id": str(r.id), "nombre": r.nombre}
+                for r in Rol.objects.filter(clinica=clinica, activo=True).order_by("nombre")
+            ],
+            "servicios": [
+                {"id": str(s.id), "nombre": s.nombre}
+                for s in Servicio.objects.filter(clinica=clinica, activo=True).order_by("nombre")
+            ],
+            "tratamientos": [
+                {
+                    "id": str(t.id),
+                    "nombre": t.nombre,
+                    "procedimientos": [str(i.procedimiento_id) for i in sorted(t.items.all(), key=lambda i: i.orden)],
+                }
+                for t in tratamientos
+            ],
+            "secciones_sistema": [
+                {"clave": clave, "titulo": titulo, "usos": sorted(usos)}
+                for clave, (titulo, usos) in tipos_historia.SECCIONES_SISTEMA.items()
+            ],
+            "tipos_campo": [{"tipo": t, "nombre": n} for t, n in tipos_historia.TIPOS_CAMPO.items()],
+        })

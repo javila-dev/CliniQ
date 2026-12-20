@@ -3,10 +3,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, ArrowRight, Camera, Check, CheckCircle, ChevronDown, Loader2, PanelsTopLeft, X, XCircle } from 'lucide-react'
+import { AlertTriangle, ArrowLeft, ArrowRight, Camera, Check, CheckCircle, ChevronDown, Loader2, PanelRight, X, XCircle } from 'lucide-react'
 import { agendaApi } from '@/lib/api/agenda'
 import { historiaClinicaApi } from '@/lib/api/historiaClinica'
-import { guardarBorradoresDeNota, useBorradorNota } from '@/components/historia/useBorradorNota'
+import { guardarBorradoresDeNota, useBorradorNota, useRespuestasNota } from '@/components/historia/useBorradorNota'
+import { camposFaltantes } from '@/components/historia/camposFaltantes'
+import { FotosPorAngulo } from '@/components/historia/FotosPorAngulo'
+import { SeccionPropia } from '@/components/historia/SeccionPropia'
+import { Sheet, SheetContent, SheetHeader, SheetTitle } from '@/components/ui/sheet'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { ConfirmDialog } from '@/components/ui/confirm-dialog'
@@ -19,7 +23,8 @@ import { cn } from '@/lib/utils'
 import { hasPermission } from '@/lib/permissions'
 import { useAuthStore } from '@/store/authStore'
 import type { Cita } from '@/types/agenda'
-import type { HistoriaClinica, NotaClinica, TipoFoto } from '@/types/historia'
+import type { CampoFaltante, HistoriaClinica, NotaClinica, SeccionHistoria, TipoFoto, TipoHistoria } from '@/types/historia'
+import { SelectorPlantilla } from '@/components/atenciones/SelectorPlantilla'
 import { HojaPaquete } from './HojaPaquete'
 import { useZonasMarcadas, ZonasSencillas } from './ZonasSencillas'
 
@@ -54,20 +59,54 @@ function horaAhora() {
   return new Date().toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' })
 }
 
+type Respuestas = ReturnType<typeof useRespuestasNota>
+
+/** Un paso de "Hoy". Los de panel (exámenes, órdenes…) no se despliegan: muestran
+ *  su resumen y se abren completos en un panel lateral. */
+type PasoHoy = {
+  id: string
+  titulo: string
+  hecho: boolean
+  resumen: string
+  /** Sección del sistema que se abre en el panel lateral. */
+  panel?: string
+  contenido?: React.ReactNode
+  enLinea?: React.ReactNode
+}
+
+// Secciones del sistema que no caben en un paso: se abren en un panel lateral.
+const EN_PANEL = ['antecedentes', 'mediciones', 'examenes', 'ordenes', 'insumos']
+
+const plural = (n: number, uno: string, varios: string) => `${n} ${n === 1 ? uno : varios}`
+
 export function AtencionSencilla({
-  cita, historia, notas, notaId, onAbrirCompleta, onDescartar, onTerminada, navegando,
+  cita, historia, notas, notaId, notaEnCurso, tipos, cambiarTipo, cambiandoTipo, respuestas, contenidoSeccion,
+  modo, alergias, onDescartar, onTerminada, navegando,
 }: {
   cita: Cita
   historia: HistoriaClinica
   notas: NotaClinica[]
   notaId: string | null
-  onAbrirCompleta: () => void
+  /** La nota con las secciones de su tipo de historia. */
+  notaEnCurso: NotaClinica | undefined
+  /** Tipos de atención activos, para cambiar el de esta atención. */
+  tipos: TipoHistoria[]
+  cambiarTipo: (tipoId: string) => void
+  cambiandoTipo: boolean
+  respuestas: Respuestas
+  /** El contenido de una sección del sistema, el mismo de la vista completa. */
+  contenidoSeccion: (clave: string) => React.ReactNode
+  /** Sencilla: hoja del paquete y pasos en acordeón. Intermedia: formulario en una página con índice. */
+  modo: 'sencilla' | 'intermedia'
+  /** Alergias del paciente, para tenerlas a la vista en la intermedia. */
+  alergias: string
   onDescartar: () => void
   /** La página vuelve a la lista: esta vista se desmonta al cerrarse la cita. */
   onTerminada: () => void
   navegando: boolean
 }) {
   const { ref: raizRef, alto } = useAltoDisponible()
+  const queryClient = useQueryClient()
 
   const { data: tarjeta, isLoading, isError, refetch } = useQuery({
     queryKey: ['citas', cita.id, 'tarjeta'],
@@ -92,8 +131,31 @@ export function AtencionSencilla({
     return () => clearInterval(t)
   }, [])
 
-  const nota = notas.find((n) => n.id === notaId)
+  const nota = notaEnCurso ?? notas.find((n) => n.id === notaId)
   const borrador = useBorradorNota(notaId ?? undefined, 'motivo_consulta', nota?.motivo_consulta ?? '', historia.id)
+  const plan = useBorradorNota(notaId ?? undefined, 'plan_manejo', nota?.plan_manejo ?? '', historia.id)
+
+  // Obligatorios que faltaban al intentar terminar: se marcan en sus campos.
+  const [faltan, setFaltan] = useState<CampoFaltante[]>([])
+  const faltanIds = new Set(faltan.map((f) => f.campo_id))
+  const [verificando, setVerificando] = useState(false)
+
+  const [paso, setPaso] = useState<string>('')
+  const [panel, setPanel] = useState<PasoHoy | null>(null)
+
+  /** Revisa los obligatorios con la nota guardada; si falta alguno, abre su paso. */
+  async function revisarObligatorios(): Promise<boolean> {
+    if (!notaId) return true
+    await guardarBorradoresDeNota(notaId)
+    const guardada = await historiaClinicaApi.notas.get(notaId)
+    queryClient.setQueryData(['notas', notaId], guardada)
+    const falta = camposFaltantes(guardada)
+    setFaltan(falta)
+    if (falta.length === 0) return true
+    setPaso(falta[0].seccion_id)
+    toast.error('Faltan campos obligatorios', falta.map((f) => f.campo).join(', '))
+    return false
+  }
 
   const terminar = useMutation({
     mutationFn: async () => {
@@ -107,13 +169,15 @@ export function AtencionSencilla({
     onError: (err: any) => {
       if (err?.response?.data?.code === 'CONSENTIMIENTOS_FALTANTES') {
         toast.error('Consentimientos faltantes', 'La sesión tiene consentimientos vencidos o sin firmar. Fírmalos antes de terminar.')
+      } else if (err?.response?.data?.code === 'CAMPOS_OBLIGATORIOS') {
+        setConfirmando(false)
+        revisarObligatorios().catch(() => toast.error('Faltan datos de la historia', err.response.data.error))
       } else {
         toast.error('No se pudo terminar la sesión', mensajeDeError(err, 'Intenta de nuevo.'))
       }
     },
   })
 
-  const [paso, setPaso] = useState<1 | 2 | 3>(1)
   const procedimientosHoy = marcables.length
     ? marcables.filter((p) => seleccion.includes(p.id!)).map((p) => p.nombre).join(' + ')
     : actual?.procedimientos.map((p) => p.nombre).join(' + ') || cita.servicio_nombre
@@ -122,11 +186,209 @@ export function AtencionSencilla({
 
   const [confirmando, setConfirmando] = useState(false)
   const faltaQueSeHizo = marcables.length > 0 && seleccion.length === 0
-  const ocupado = terminar.isPending || navegando
+  const ocupado = terminar.isPending || navegando || verificando
+
+  async function alTerminar() {
+    setVerificando(true)
+    try {
+      if (await revisarObligatorios()) setConfirmando(true)
+    } catch (err) {
+      toast.error('No se guardó lo último escrito', mensajeDeError(err, 'Revisa tu conexión y vuelve a intentar.'))
+    } finally {
+      setVerificando(false)
+    }
+  }
+
+  // ── Los pasos salen de la plantilla (tipo de historia) de la nota ──────────
+  // Sin tipo todavía (mientras carga), los de siempre: qué se hizo, dónde y fotos.
+  const secciones = (notaEnCurso?.secciones ?? []).filter((sec) => !sec.archivada)
+  const orden: SeccionHistoria[] = secciones.length > 0 ? secciones : [
+    { id: 'motivo-consulta', clase: 'sistema', clave: 'motivo-consulta', titulo: 'Motivo de consulta' },
+    { id: 'zonas', clase: 'sistema', clave: 'zonas', titulo: 'Zonas' },
+    { id: 'fotos', clase: 'sistema', clave: 'fotos', titulo: 'Fotos' },
+  ]
+  const conTexto = orden.some((sec) => sec.clave === 'motivo-consulta')
+
+  const pasos: PasoHoy[] = []
+  if (conTexto || marcables.length > 0) {
+    pasos.push({
+      id: 'hoy',
+      titulo: '¿Qué hiciste hoy?',
+      hecho: conTexto ? Boolean(borrador.texto.trim()) : seleccion.length > 0,
+      resumen: [procedimientosHoy, borrador.texto.trim()].filter(Boolean).join(' · '),
+      enLinea: marcables.length > 0 ? marcables.map((p) => {
+        const marcado = seleccion.includes(p.id!)
+        return (
+          <label
+            key={p.id}
+            title={p.nombre}
+            className="flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-[13px] transition-colors has-[:checked]:border-primary has-[:checked]:bg-primary/5"
+          >
+            <input
+              type="checkbox"
+              className="h-3.5 w-3.5 shrink-0 accent-primary"
+              checked={marcado}
+              onChange={() => setSeleccion((s) => (marcado ? s.filter((x) => x !== p.id) : [...s, p.id!]))}
+            />
+            <span className="truncate">{p.nombre}</span>
+          </label>
+        )
+      }) : (
+        <span
+          title={procedimientosHoy}
+          className="flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-primary bg-primary/5 px-2 py-1 text-[13px]"
+        >
+          <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
+          <span className="truncate">{procedimientosHoy}</span>
+        </span>
+      ),
+      contenido: conTexto ? (
+        <Textarea
+          rows={4}
+          value={borrador.texto}
+          onChange={(e) => borrador.setTexto(e.target.value)}
+          placeholder="Cuenta qué hiciste y cómo le fue a la paciente. Por ejemplo: toleró bien, sin enrojecimiento."
+          disabled={!notaId}
+          aria-label="Qué hiciste hoy"
+          className="min-h-[6.5rem] resize-y"
+        />
+      ) : null,
+    })
+  }
+
+  for (const sec of orden) {
+    if (sec.clase === 'propia') {
+      const campos = (sec.campos ?? []).filter((c) => !c.archivado)
+      const llenos = campos.filter((c) => respuestas.valores[c.id] !== undefined && respuestas.valores[c.id] !== null)
+      const faltanAqui = faltan.filter((f) => f.seccion_id === sec.id)
+      const obligatoriosLlenos = campos.every((c) => !c.obligatorio || llenos.includes(c))
+      pasos.push({
+        id: sec.id,
+        titulo: sec.titulo,
+        hecho: llenos.length > 0 && obligatoriosLlenos,
+        resumen: faltanAqui.length
+          ? `Falta: ${faltanAqui.map((f) => f.campo).join(', ')}`
+          : llenos.length ? `${llenos.length} de ${plural(campos.length, 'campo', 'campos')}` : 'Sin llenar',
+        contenido: (
+          <SeccionPropia
+            seccion={sec}
+            valores={respuestas.valores}
+            onCambio={respuestas.setValor}
+            estado={respuestas.estado}
+            faltan={faltanIds}
+          />
+        ),
+      })
+      continue
+    }
+    switch (sec.clave) {
+      case 'zonas':
+        pasos.push({
+          id: sec.id,
+          titulo: '¿Dónde lo hiciste?',
+          hecho: zonas.length > 0,
+          resumen: zonas.length ? zonas.join(', ') : 'Sin zonas marcadas',
+          contenido: <ZonasSencillas notaId={notaId} />,
+        })
+        break
+      case 'fotos': {
+        const angulos = sec.config?.angulos ?? []
+        pasos.push({
+          id: sec.id,
+          titulo: sec.titulo || 'Fotos',
+          hecho: fotosHoy.length > 0,
+          resumen: fotosHoy.length
+            ? angulos.length ? plural(fotosHoy.length, 'foto', 'fotos') : `${fotosAntes} antes · ${fotosHoy.length - fotosAntes} después`
+            : 'Opcional',
+          contenido: angulos.length > 0 && notaId ? (
+            <FotosPorAngulo
+              notaId={notaId}
+              historiaId={historia.id}
+              angulos={angulos}
+              fotos={fotosHoy}
+              onCambio={() => queryClient.invalidateQueries({ queryKey: ['notas', notaId] })}
+            />
+          ) : <FotosSencillas historiaId={historia.id} notaId={notaId} fotos={fotosHoy} />,
+        })
+        break
+      }
+      case 'plan-manejo':
+        pasos.push({
+          id: sec.id,
+          titulo: sec.titulo || 'Plan de manejo',
+          hecho: Boolean(plan.texto.trim()),
+          resumen: plan.texto.trim() || 'Sin plan',
+          contenido: (
+            <Textarea
+              rows={4}
+              value={plan.texto}
+              onChange={(e) => plan.setTexto(e.target.value)}
+              placeholder="Indicaciones, cuidados en casa y próximos pasos."
+              disabled={!notaId}
+              aria-label="Plan de manejo"
+              className="min-h-[6.5rem] resize-y"
+            />
+          ),
+        })
+        break
+      default:
+        if (sec.clave && EN_PANEL.includes(sec.clave)) {
+          const examenes = nota?.examenes?.length ?? 0
+          const ordenes = nota?.ordenes?.length ?? 0
+          const resumen = sec.clave === 'examenes' ? (examenes ? plural(examenes, 'examen', 'exámenes') : 'Sin exámenes')
+            : sec.clave === 'ordenes' ? (ordenes ? plural(ordenes, 'orden', 'órdenes') : 'Sin órdenes')
+              : sec.clave === 'antecedentes' ? 'Revisar o actualizar'
+                : 'Abrir para registrar'
+          pasos.push({
+            id: sec.id,
+            titulo: sec.titulo,
+            hecho: sec.clave === 'examenes' ? examenes > 0 : sec.clave === 'ordenes' ? ordenes > 0 : false,
+            resumen,
+            panel: sec.clave,
+          })
+        }
+    }
+  }
+
+  const desplegables = pasos.filter((p) => !p.panel)
+  const pasoAbierto = desplegables.some((p) => p.id === paso) ? paso : desplegables[0]?.id
+  const siguienteDe = (id: string) => {
+    const i = desplegables.findIndex((p) => p.id === id)
+    return desplegables[i + 1]?.id
+  }
+
 
   const encabezado = tarjeta?.paquete
     ? `Sesión ${tarjeta.numero_actual} de ${tarjeta.total} · ${tarjeta.paquete.nombre}`
     : cita.servicio_nombre
+
+  const selectorTipo = (
+    <SelectorPlantilla
+      nota={notaEnCurso}
+      tipos={tipos}
+      cambiando={cambiandoTipo}
+      onCambiar={(id) => { setFaltan([]); cambiarTipo(id) }}
+    />
+  )
+
+  const botonTerminar = (
+    <div className="space-y-1">
+      <Button className="w-full" onClick={alTerminar} disabled={!notaId || faltaQueSeHizo || ocupado}>
+        {ocupado ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <CheckCircle className="mr-1.5 h-4 w-4" />}
+        {terminar.isPending || navegando ? 'Terminando…' : 'Terminar sesión'}
+      </Button>
+      {faltaQueSeHizo && (
+        <p className="text-center text-xs text-amber-700">Marca al menos un procedimiento en el paso 1.</p>
+      )}
+    </div>
+  )
+
+  const errorHoja = (
+    <div className="p-6 text-sm text-muted-foreground">
+      No se pudo cargar la hoja de esta atención.{' '}
+      <button type="button" className="font-medium text-primary hover:underline" onClick={() => refetch()}>Reintentar</button>
+    </div>
+  )
 
   return (
     <div ref={raizRef} className="flex min-h-0 flex-col overflow-hidden" style={{ height: alto ?? undefined }}>
@@ -145,25 +407,26 @@ export function AtencionSencilla({
           </p>
           <Badge variant="secondary" className="shrink-0 border-rose-200 bg-rose-50 text-xs text-rose-700">En atención</Badge>
         </div>
-        <div className="flex shrink-0 items-center gap-1">
-          <Button size="sm" variant="ghost" className="text-muted-foreground" onClick={onAbrirCompleta}>
-            <PanelsTopLeft className="mr-1.5 h-4 w-4" />Vista completa
-          </Button>
-          <Button size="sm" variant="ghost" className="text-muted-foreground hover:text-destructive" onClick={onDescartar}>
-            <XCircle className="mr-1.5 h-4 w-4" />Descartar
+        <div className="flex min-w-0 shrink items-center gap-2">
+          {selectorTipo}
+          <Button size="sm" variant="ghost" className="shrink-0 text-muted-foreground hover:text-destructive" onClick={onDescartar}>
+            <XCircle className="h-4 w-4 xl:mr-1.5" /><span className="hidden xl:inline">Descartar</span>
           </Button>
         </div>
       </div>
 
       {isLoading ? (
         <div className="p-6"><LoadingState rows={6} /></div>
-      ) : isError || !tarjeta ? (
-        <div className="p-6 text-sm text-muted-foreground">
-          No se pudo cargar la hoja de esta atención.{' '}
-          <button type="button" className="font-medium text-primary hover:underline" onClick={() => refetch()}>Reintentar</button>
-          {' '}o{' '}
-          <button type="button" className="font-medium text-primary hover:underline" onClick={onAbrirCompleta}>abrir la vista completa</button>.
-        </div>
+      ) : isError || !tarjeta ? errorHoja : modo === 'intermedia' ? (
+        <FormularioIntermedio
+          pasos={pasos}
+          faltan={faltan}
+          alergias={alergias}
+          sesion={tarjeta.paquete && tarjeta.numero_actual ? `Sesión ${tarjeta.numero_actual} de ${tarjeta.total}` : null}
+          irA={paso}
+          onAbrirPanel={setPanel}
+          pie={botonTerminar}
+        />
       ) : (
         <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)] gap-3 bg-muted/20 p-3 xl:grid-cols-[minmax(0,1.15fr)_minmax(0,1fr)]">
           <HojaPaquete
@@ -175,101 +438,63 @@ export function AtencionSencilla({
             }}
           />
 
-          {/* La sesión de hoy: tres pasos numerados en acordeón, uno abierto a la vez.
-              Los cerrados muestran su resumen, así nada queda escondido; el
-              abierto toma el alto que queda y, si no le alcanza, se desplaza. */}
+          {/* La sesión de hoy: un paso por sección de la plantilla, en acordeón, uno
+              abierto a la vez. Los cerrados muestran su resumen; los que no caben
+              (exámenes, órdenes…) se abren en un panel lateral. */}
           <div className="flex min-h-0 flex-col overflow-hidden rounded-xl border bg-white">
-            <p className="shrink-0 border-b px-3 py-2.5 text-sm font-semibold">
-              Hoy{tarjeta.paquete && tarjeta.numero_actual ? ` · sesión ${tarjeta.numero_actual} de ${tarjeta.total}` : ''}
-            </p>
-
-            <Paso
-              numero={1}
-              titulo="¿Qué hiciste hoy?"
-              abierto={paso === 1}
-              onAbrir={() => setPaso(1)}
-              hecho={Boolean(borrador.texto.trim())}
-              resumen={[procedimientosHoy, borrador.texto.trim()].filter(Boolean).join(' · ')}
-              onSiguiente={() => setPaso(2)}
-              enLinea={
-                <>
-                  {marcables.length > 0 ? marcables.map((p) => {
-                    const marcado = seleccion.includes(p.id!)
-                    return (
-                      <label
-                        key={p.id}
-                        title={p.nombre}
-                        className="flex min-w-0 max-w-full cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-[13px] transition-colors has-[:checked]:border-primary has-[:checked]:bg-primary/5"
-                      >
-                        <input
-                          type="checkbox"
-                          className="h-3.5 w-3.5 shrink-0 accent-primary"
-                          checked={marcado}
-                          onChange={() => setSeleccion((s) => (marcado ? s.filter((x) => x !== p.id) : [...s, p.id!]))}
-                        />
-                        <span className="truncate">{p.nombre}</span>
-                      </label>
-                    )
-                  }) : (
-                    <span
-                      title={procedimientosHoy}
-                      className="flex min-w-0 max-w-full items-center gap-1 rounded-lg border border-primary bg-primary/5 px-2 py-1 text-[13px]"
-                    >
-                      <Check className="h-3.5 w-3.5 shrink-0 text-primary" />
-                      <span className="truncate">{procedimientosHoy}</span>
-                    </span>
-                  )}
-                </>
-              }
-            >
-              <div>
-                <Textarea
-                  rows={4}
-                  value={borrador.texto}
-                  onChange={(e) => borrador.setTexto(e.target.value)}
-                  placeholder="Cuenta qué hiciste y cómo le fue a la paciente. Por ejemplo: toleró bien, sin enrojecimiento."
-                  disabled={!notaId}
-                  aria-label="Qué hiciste hoy"
-                  className="min-h-[6.5rem] resize-y"
-                />
-              </div>
-            </Paso>
-
-            <Paso
-              numero={2}
-              titulo="¿Dónde lo hiciste?"
-              abierto={paso === 2}
-              onAbrir={() => setPaso(2)}
-              hecho={zonas.length > 0}
-              resumen={zonas.length ? zonas.join(', ') : 'Sin zonas marcadas'}
-              onSiguiente={() => setPaso(3)}
-            >
-              <ZonasSencillas notaId={notaId} />
-            </Paso>
-
-            <Paso
-              numero={3}
-              titulo="Fotos"
-              abierto={paso === 3}
-              onAbrir={() => setPaso(3)}
-              hecho={fotosHoy.length > 0}
-              resumen={fotosHoy.length ? `${fotosAntes} antes · ${fotosHoy.length - fotosAntes} después` : 'Opcional'}
-            >
-              <FotosSencillas historiaId={historia.id} notaId={notaId} fotos={fotosHoy} />
-            </Paso>
-
-            <div className="mt-auto shrink-0 space-y-1 border-t p-3">
-              <Button className="w-full" onClick={() => setConfirmando(true)} disabled={!notaId || faltaQueSeHizo || ocupado}>
-                {ocupado ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <CheckCircle className="mr-1.5 h-4 w-4" />}
-                {ocupado ? 'Terminando…' : 'Terminar sesión'}
-              </Button>
-              {faltaQueSeHizo && (
-                <p className="text-center text-xs text-amber-700">Marca al menos un procedimiento en el paso 1.</p>
-              )}
+            <div className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-2">
+              <p className="min-w-0 truncate text-sm font-semibold">
+                Hoy{tarjeta.paquete && tarjeta.numero_actual ? ` · sesión ${tarjeta.numero_actual} de ${tarjeta.total}` : ''}
+              </p>
             </div>
+
+            {pasos.map((p, i) => (p.panel ? (
+              <PasoPanel
+                key={p.id}
+                numero={i + 1}
+                titulo={p.titulo}
+                hecho={p.hecho}
+                resumen={p.resumen}
+                onAbrir={() => setPanel(p)}
+              />
+            ) : (
+              <Paso
+                key={p.id}
+                numero={i + 1}
+                titulo={p.titulo}
+                abierto={pasoAbierto === p.id}
+                onAbrir={() => setPaso(p.id)}
+                hecho={p.hecho}
+                resumen={p.resumen}
+                alerta={faltan.some((f) => f.seccion_id === p.id)}
+                onSiguiente={siguienteDe(p.id) ? () => setPaso(siguienteDe(p.id)!) : undefined}
+                enLinea={p.enLinea}
+              >
+                {p.contenido}
+              </Paso>
+            )))}
+
+            <div className="mt-auto shrink-0 border-t p-3">{botonTerminar}</div>
           </div>
         </div>
       )}
+
+      {/* Secciones que no caben en un paso: la misma pestaña de la vista completa. */}
+      <Sheet
+        open={panel !== null}
+        onOpenChange={(abierto) => {
+          if (abierto) return
+          setPanel(null)
+          if (notaId) queryClient.invalidateQueries({ queryKey: ['notas', notaId] })
+        }}
+      >
+        <SheetContent className="w-full overflow-y-auto sm:max-w-2xl">
+          <SheetHeader>
+            <SheetTitle>{panel?.titulo}</SheetTitle>
+          </SheetHeader>
+          <div className="px-6 py-5">{panel?.panel && contenidoSeccion(panel.panel)}</div>
+        </SheetContent>
+      </Sheet>
 
       {/* Antes de cerrar: lo que queda registrado y que después ya no se cambia. */}
       <Dialog open={confirmando} onOpenChange={(v) => { if (!terminar.isPending) setConfirmando(v) }}>
@@ -287,22 +512,20 @@ export function AtencionSencilla({
               <dt className="w-24 shrink-0 text-muted-foreground">Qué se hizo</dt>
               <dd className="min-w-0">{procedimientosHoy}</dd>
             </div>
-            <div className="flex gap-3">
-              <dt className="w-24 shrink-0 text-muted-foreground">Nota</dt>
-              <dd className={cn('min-w-0 line-clamp-3', !borrador.texto.trim() && 'text-muted-foreground')}>
-                {borrador.texto.trim() || 'Sin nota'}
-              </dd>
-            </div>
-            <div className="flex gap-3">
-              <dt className="w-24 shrink-0 text-muted-foreground">Dónde</dt>
-              <dd className={cn('min-w-0', !zonas.length && 'text-muted-foreground')}>{zonas.length ? zonas.join(', ') : 'Sin zonas marcadas'}</dd>
-            </div>
-            <div className="flex gap-3">
-              <dt className="w-24 shrink-0 text-muted-foreground">Fotos</dt>
-              <dd className={cn('min-w-0', !fotosHoy.length && 'text-muted-foreground')}>
-                {fotosHoy.length ? `${fotosAntes} antes · ${fotosHoy.length - fotosAntes} después` : 'Sin fotos'}
-              </dd>
-            </div>
+            {conTexto && (
+              <div className="flex gap-3">
+                <dt className="w-24 shrink-0 text-muted-foreground">Nota</dt>
+                <dd className={cn('min-w-0 line-clamp-3', !borrador.texto.trim() && 'text-muted-foreground')}>
+                  {borrador.texto.trim() || 'Sin nota'}
+                </dd>
+              </div>
+            )}
+            {pasos.filter((p) => p.id !== 'hoy').map((p) => (
+              <div key={p.id} className="flex gap-3">
+                <dt className="w-24 shrink-0 truncate text-muted-foreground">{p.titulo === '¿Dónde lo hiciste?' ? 'Dónde' : p.titulo}</dt>
+                <dd className={cn('min-w-0 line-clamp-2', !p.hecho && 'text-muted-foreground')}>{p.resumen}</dd>
+              </div>
+            ))}
           </dl>
           <p className="text-sm text-muted-foreground">
             La cita se cierra y lo anotado ya no se puede cambiar, ni se pueden quitar las fotos.
@@ -311,9 +534,9 @@ export function AtencionSencilla({
             <Button variant="outline" className="flex-1" onClick={() => setConfirmando(false)} disabled={terminar.isPending}>
               Seguir anotando
             </Button>
-            <Button className="flex-1" onClick={() => terminar.mutate()} disabled={ocupado}>
-              {ocupado ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <CheckCircle className="mr-1.5 h-4 w-4" />}
-              {ocupado ? 'Terminando…' : 'Sí, terminar'}
+            <Button className="flex-1" onClick={() => terminar.mutate()} disabled={terminar.isPending || navegando}>
+              {terminar.isPending || navegando ? <Loader2 className="mr-1.5 h-4 w-4 animate-spin" /> : <CheckCircle className="mr-1.5 h-4 w-4" />}
+              {terminar.isPending || navegando ? 'Terminando…' : 'Sí, terminar'}
             </Button>
           </div>
         </DialogContent>
@@ -322,9 +545,151 @@ export function AtencionSencilla({
   )
 }
 
+/** Vista intermedia: todas las secciones abiertas en una página, con un índice
+ *  a la izquierda y arriba lo clave del paciente. Lo que no cabe (exámenes,
+ *  órdenes…) se abre en el panel lateral, como en la sencilla. */
+function FormularioIntermedio({ pasos, faltan, alergias, sesion, irA, onAbrirPanel, pie }: {
+  pasos: PasoHoy[]
+  faltan: CampoFaltante[]
+  alergias: string
+  sesion: string | null
+  /** Paso al que llevar (p. ej. el primero con obligatorios sin llenar). */
+  irA: string
+  onAbrirPanel: (p: PasoHoy) => void
+  pie: React.ReactNode
+}) {
+  const contenedor = useRef<HTMLDivElement>(null)
+  const [activo, setActivo] = useState(pasos[0]?.id ?? '')
+
+  const ir = (id: string) => {
+    setActivo(id)
+    contenedor.current?.querySelector(`[data-paso="${id}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+  useEffect(() => { if (irA) ir(irA) }, [irA])  // eslint-disable-line react-hooks/exhaustive-deps
+
+  // El índice marca la sección que está arriba en la pantalla.
+  function alDesplazar() {
+    const caja = contenedor.current
+    if (!caja) return
+    const tope = caja.getBoundingClientRect().top + 24
+    let actual = pasos[0]?.id ?? ''
+    caja.querySelectorAll<HTMLElement>('[data-paso]').forEach((el) => {
+      if (el.getBoundingClientRect().top <= tope) actual = el.dataset.paso ?? actual
+    })
+    setActivo(actual)
+  }
+
+  const alergiasTexto = alergias.trim()
+  return (
+    <div className="flex min-h-0 flex-1 flex-col bg-muted/20">
+      <div className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 border-b bg-white px-4 py-2 text-sm">
+        {sesion && <span className="font-medium">{sesion}</span>}
+        {alergiasTexto ? (
+          <span className="inline-flex min-w-0 items-center gap-1.5 rounded-md bg-amber-50 px-2 py-0.5 text-amber-800">
+            <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
+            <span className="truncate">Alergias: {alergiasTexto}</span>
+          </span>
+        ) : (
+          <span className="text-muted-foreground">Sin alergias registradas</span>
+        )}
+      </div>
+
+      <div className="grid min-h-0 flex-1 grid-cols-[12rem_minmax(0,1fr)] gap-3 p-3 lg:grid-cols-[14rem_minmax(0,1fr)]">
+        <nav aria-label="Secciones" className="flex min-h-0 flex-col gap-0.5 overflow-y-auto rounded-xl border bg-white p-2">
+          {pasos.map((p, i) => {
+            const conFaltan = faltan.some((f) => f.seccion_id === p.id)
+            return (
+              <button
+                key={p.id}
+                type="button"
+                onClick={() => ir(p.id)}
+                className={cn(
+                  'flex items-center gap-2 rounded-lg px-2 py-1.5 text-left text-sm transition-colors',
+                  activo === p.id ? 'bg-primary/10 font-medium text-primary' : 'text-muted-foreground hover:bg-muted hover:text-foreground',
+                )}
+              >
+                <span
+                  className={cn(
+                    'flex h-5 w-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold tabular-nums',
+                    conFaltan ? 'bg-amber-100 text-amber-800' : p.hecho ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground',
+                  )}
+                >
+                  {p.hecho && !conFaltan ? <Check className="h-3 w-3" /> : i + 1}
+                </span>
+                <span className="truncate">{p.titulo}</span>
+              </button>
+            )
+          })}
+          <div className="mt-auto pt-2">{pie}</div>
+        </nav>
+
+        <div ref={contenedor} onScroll={alDesplazar} className="min-h-0 space-y-3 overflow-y-auto pb-[40vh]">
+          {pasos.map((p, i) => {
+            const conFaltan = faltan.filter((f) => f.seccion_id === p.id)
+            return (
+              <section key={p.id} data-paso={p.id} className="scroll-mt-1 rounded-xl border bg-white">
+                <div className="flex items-center gap-2.5 border-b px-4 py-2.5">
+                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold tabular-nums text-muted-foreground">
+                    {i + 1}
+                  </span>
+                  <h3 className="text-sm font-semibold">{p.titulo}</h3>
+                  {conFaltan.length > 0 && (
+                    <span className="truncate text-xs text-amber-700">Falta: {conFaltan.map((f) => f.campo).join(', ')}</span>
+                  )}
+                  {p.panel && (
+                    <>
+                      <span className="ml-auto truncate text-xs text-muted-foreground">{p.resumen}</span>
+                      <Button type="button" size="sm" variant="outline" className="h-7 shrink-0 px-2.5 text-xs" onClick={() => onAbrirPanel(p)}>
+                        Abrir <PanelRight className="ml-1 h-3.5 w-3.5" />
+                      </Button>
+                    </>
+                  )}
+                </div>
+                {!p.panel && (
+                  <div className="space-y-3 p-4">
+                    {p.enLinea && <div className="flex flex-wrap items-center gap-1.5">{p.enLinea}</div>}
+                    {p.contenido}
+                  </div>
+                )}
+              </section>
+            )
+          })}
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** Un paso que se abre en el panel lateral: número, título, resumen y "Abrir". */
+function PasoPanel({ numero, titulo, hecho, resumen, onAbrir }: {
+  numero: number
+  titulo: string
+  hecho: boolean
+  resumen: string
+  onAbrir: () => void
+}) {
+  return (
+    <section className="flex shrink-0 items-center gap-2.5 border-b px-3 py-2.5">
+      <span
+        className={cn(
+          'flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-xs font-semibold tabular-nums',
+          hecho ? 'bg-primary/15 text-primary' : 'bg-muted text-muted-foreground',
+        )}
+      >
+        {hecho ? <Check className="h-3.5 w-3.5" /> : numero}
+      </span>
+      <span className="text-sm font-semibold">{titulo}</span>
+      <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">{resumen}</span>
+      <Button type="button" size="sm" variant="outline" className="h-7 shrink-0 px-2.5 text-xs" onClick={onAbrir}>
+        Abrir <PanelRight className="ml-1 h-3.5 w-3.5" />
+      </Button>
+    </section>
+  )
+}
+
 /** Un paso del acordeón: número, título y, cerrado, el resumen de lo que tiene. */
 function Paso({
-  numero, titulo, abierto, onAbrir, hecho, resumen, onSiguiente, enLinea, children,
+  numero, titulo, abierto, onAbrir, hecho, resumen, alerta, onSiguiente, enLinea, children,
 }: {
   numero: number
   titulo: string
@@ -332,6 +697,8 @@ function Paso({
   onAbrir: () => void
   hecho: boolean
   resumen: string
+  /** Le faltan campos obligatorios: el resumen va en ámbar. */
+  alerta?: boolean
   onSiguiente?: () => void
   /** Va en la línea del título cuando el paso está abierto (p. ej. los procedimientos). */
   enLinea?: React.ReactNode
@@ -355,7 +722,7 @@ function Paso({
           // Sin al menos 10rem al lado del título, baja a su propia línea en vez
           // de recortar el nombre del procedimiento hasta no leerse.
           ? enLinea && <div className="flex min-w-[10rem] flex-1 flex-wrap items-center justify-end gap-1.5">{enLinea}</div>
-          : <span className="min-w-0 flex-1 truncate text-right text-xs text-muted-foreground">{resumen}</span>}
+          : <span className={cn('min-w-0 flex-1 truncate text-right text-xs', alerta ? 'text-amber-700' : 'text-muted-foreground')}>{resumen}</span>}
         <ChevronDown
           aria-hidden
           className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', !enLinea || !abierto ? 'ml-auto' : '', abierto && 'rotate-180')}

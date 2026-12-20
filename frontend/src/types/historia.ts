@@ -176,6 +176,113 @@ export interface NotaClinica {
   updated_at?: string
   /** Zonas, insumos y mediciones de la nota (solo en el detalle). */
   otros_registros?: number | null
+  /** Tipo de historia: arma las pestañas de la atención. */
+  tipo_historia?: string | null
+  tipo_historia_nombre?: string
+  /** La vista de su plantilla: con cuál se atiende. */
+  vista?: VistaPlantilla
+  /** Por qué la atención abrió con su plantilla (solo borradores de una cita). */
+  origen_tipo?: OrigenTipoNota | null
+  /** Secciones del tipo (la copia guardada si la nota está cerrada). */
+  secciones?: SeccionHistoria[]
+  /** Valores de las secciones propias, por id de campo. */
+  respuestas?: Record<string, ValorRespuesta>
+  disponibilidad?: DisponibilidadPaciente | null
+}
+
+// ── Tipos de historia ─────────────────────────────────────────────────────
+
+export type TipoCampoHistoria =
+  | 'texto_corto' | 'texto_largo' | 'opcion_unica' | 'opciones_varias' | 'numero' | 'si_no' | 'fecha'
+
+export type ValorRespuesta = string | number | boolean | string[]
+
+export interface CampoHistoria {
+  id: string
+  tipo: TipoCampoHistoria
+  etiqueta: string
+  obligatorio: boolean
+  archivado?: boolean
+  ayuda?: string
+  opciones?: string[]
+  unidad?: string
+}
+
+export interface SeccionHistoria {
+  id: string
+  clase: 'sistema' | 'propia'
+  /** Solo en las del sistema: la pestaña de siempre (motivo-consulta, fotos…). */
+  clave?: string
+  titulo: string
+  campos?: CampoHistoria[]
+  archivada?: boolean
+  config?: { angulos?: string[] }
+}
+
+export type UsoTipoHistoria = 'atencion' | 'cotizacion'
+
+/** Cómo se ve la atención con una plantilla (tipo de historia). */
+/** De dónde salió la plantilla de una atención. */
+export interface OrigenTipoNota {
+  motivo: 'servicio' | 'rol' | 'primero' | 'a_mano'
+  nombre: string | null
+}
+
+export type VistaPlantilla = 'sencilla' | 'intermedia' | 'completa'
+
+export interface TipoHistoria {
+  id: string
+  nombre: string
+  uso: UsoTipoHistoria
+  vista: VistaPlantilla
+  secciones: SeccionHistoria[]
+  roles: string[]
+  servicios: string[]
+  orden: number
+  activo: boolean
+  created_at: string
+  updated_at: string
+}
+
+/** Lo que se envía al guardar un tipo desde el editor. */
+export interface TipoHistoriaGuardar {
+  nombre: string
+  vista: VistaPlantilla
+  secciones: SeccionHistoria[]
+  roles: string[]
+  servicios: string[]
+}
+
+export interface PlantillaTipoHistoria {
+  clave: string
+  nombre: string
+  uso: UsoTipoHistoria
+  vista: VistaPlantilla
+  descripcion: string
+}
+
+export interface CatalogoTiposHistoria {
+  secciones_sistema: { clave: string; titulo: string; usos: UsoTipoHistoria[] }[]
+  tipos_campo: { tipo: TipoCampoHistoria; nombre: string }[]
+  /** Roles y servicios activos de la clínica, para proponer el tipo. */
+  roles: { id: string; nombre: string }[]
+  servicios: { id: string; nombre: string }[]
+  /** Atajo del editor: un tratamiento marca de una vez sus procedimientos. */
+  tratamientos: { id: string; nombre: string; procedimientos: string[] }[]
+}
+
+export interface DisponibilidadPaciente {
+  dias?: string[]
+  franjas?: string[]
+  nota?: string
+}
+
+/** Campo obligatorio sin llenar, como lo devuelve el cierre (code CAMPOS_OBLIGATORIOS). */
+export interface CampoFaltante {
+  seccion_id: string
+  seccion: string
+  campo_id: string
+  campo: string
 }
 
 export interface ZonaTratada {

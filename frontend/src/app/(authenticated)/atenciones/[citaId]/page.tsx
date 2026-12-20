@@ -5,7 +5,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
   ArrowLeft, CheckCircle, Clock, ChevronLeft, ChevronRight, XCircle, Loader2, AlertTriangle, Stethoscope,
   MessageSquare, ClipboardList, Activity, FlaskConical, ListChecks, FileText, Camera, Package,
-  PersonStanding, CheckCircle2, LayoutList,
+  PersonStanding, CheckCircle2, LayoutList, PenLine,
 } from 'lucide-react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
@@ -28,9 +28,13 @@ import { TabFotos } from '@/components/historia/TabFotos'
 import { TabMediciones } from '@/components/obesidad/TabMediciones'
 import { TabZonas } from '@/components/historia/TabZonas'
 import { TabInsumos } from '@/components/historia/TabInsumos'
-import { guardarBorradoresDeNota } from '@/components/historia/useBorradorNota'
+import { SeccionPropia } from '@/components/historia/SeccionPropia'
+import { FotosPorAngulo } from '@/components/historia/FotosPorAngulo'
+import { guardarBorradoresDeNota, useRespuestasNota } from '@/components/historia/useBorradorNota'
+import { camposFaltantes } from '@/components/historia/camposFaltantes'
 import { IniciarAtencionWizard } from '@/components/atenciones/IniciarAtencionWizard'
 import { AtencionSencilla } from '@/components/atenciones/sencilla/AtencionSencilla'
+import { SelectorPlantilla } from '@/components/atenciones/SelectorPlantilla'
 import { authApi } from '@/lib/api/auth'
 import {
   FirmaProfesionalModal,
@@ -46,9 +50,23 @@ import { EnlaceCambiarPasos, EtiquetaEstadoOperativo, PasosRecepcion, QueFalta }
 import { toast } from '@/hooks/use-toast'
 import { mensajeDeError } from '@/lib/errores'
 import { cn, formatDate as formatFecha, formatTime, formatDuracion } from '@/lib/utils'
+import type { CampoFaltante, NotaClinica } from '@/types/historia'
 
 interface Props {
   params: Promise<{ citaId: string }>
+}
+
+// Pestañas del sistema: las de siempre, que un tipo de historia puede incluir.
+const PESTANAS_SISTEMA: Record<string, { label: string; icon: typeof MessageSquare }> = {
+  'motivo-consulta': { label: 'Motivo de Consulta', icon: MessageSquare },
+  antecedentes: { label: 'Antecedentes', icon: ClipboardList },
+  mediciones: { label: 'Seguimiento', icon: Activity },
+  examenes: { label: 'Exámenes', icon: FlaskConical },
+  'plan-manejo': { label: 'Plan de Manejo', icon: ListChecks },
+  ordenes: { label: 'Órdenes Médicas', icon: FileText },
+  fotos: { label: 'Fotos', icon: Camera },
+  insumos: { label: 'Insumos', icon: Package },
+  zonas: { label: 'Zonas', icon: PersonStanding },
 }
 
 const ATENCION_TAB_CARD_SCOPE =
@@ -82,17 +100,6 @@ export default function AtencionCitaPage({ params }: Props) {
     queryKey: ['citas', citaId],
     queryFn: () => agendaApi.citas.get(citaId),
   })
-
-  // Vista con la que atiende quien abre la cita: la de su usuario, su rol o la
-  // clínica. Se consulta al entrar porque el perfil en memoria puede ser de
-  // antes de que la cambiaran; los enlaces de la pantalla permiten pasar a la otra.
-  const { data: perfil, isLoading: cargandoVista } = useQuery({
-    queryKey: ['auth', 'me', 'vista-atencion'],
-    queryFn: authApi.me,
-    staleTime: 0,
-  })
-  const [vistaElegida, setVistaElegida] = useState<'completa' | 'sencilla' | null>(null)
-  const vista = vistaElegida ?? perfil?.vista_atencion_efectiva?.vista ?? user?.vista_atencion_efectiva?.vista ?? 'completa'
 
   const { data: wizardConfig } = useQuery({
     queryKey: ['wizard-config'],
@@ -130,7 +137,42 @@ export default function AtencionCitaPage({ params }: Props) {
     enabled: Boolean(historia?.id),
   })
 
+  // La nota en curso: su tipo de historia arma las pestañas.
+  const { data: notaEnCurso } = useQuery({
+    queryKey: ['notas', notaId],
+    queryFn: () => historiaClinicaApi.notas.get(notaId!),
+    enabled: Boolean(notaId),
+  })
+  const { data: tiposAtencion } = useQuery({
+    queryKey: ['tipos-historia', 'atencion'],
+    queryFn: () => historiaClinicaApi.tiposHistoria.list({ uso: 'atencion' }),
+    enabled: Boolean(notaId),
+    staleTime: 5 * 60_000,
+  })
+  const respuestas = useRespuestasNota(notaEnCurso)
+  // La pantalla con que se atiende: la vista de la plantilla; se cambia cambiando de plantilla.
+  const vista = notaEnCurso?.vista ?? 'completa'
+  // Obligatorios que faltaban al intentar cerrar: se marcan en sus campos.
+  const [faltan, setFaltan] = useState<CampoFaltante[]>([])
+  const [verFaltan, setVerFaltan] = useState(false)
+
+  const { mutate: cambiarTipo, isPending: cambiandoTipo } = useMutation({
+    mutationFn: async (tipoId: string) => {
+      await guardarBorradoresDeNota(notaId!)
+      await historiaClinicaApi.notas.patch(notaId!, { tipo_historia: tipoId })
+      // El PATCH devuelve solo lo editable: las secciones y la vista del tipo nuevo
+      // vienen en la nota completa.
+      return historiaClinicaApi.notas.get(notaId!)
+    },
+    onSuccess: (nota) => {
+      queryClient.setQueryData(['notas', nota.id], nota)
+      setFaltan([])
+    },
+    onError: (err) => toast.error('No se pudo cambiar el tipo de historia', mensajeDeError(err)),
+  })
+
   // ── Crear borrador de nota al entrar a la atención ─────────────────────────
+  const [notaFallo, setNotaFallo] = useState(false)
 
   // La pantalla clínica solo aplica cuando la atención está realmente en curso.
   // Para cualquier otro estado se muestra un gate (ver más abajo) y no se crea
@@ -160,6 +202,7 @@ export default function AtencionCitaPage({ params }: Props) {
         // Sin nota no se puede documentar: avisar en vez de dejar las pestañas en blanco.
         if (!vigente) return
         toast.error('No se pudo abrir la nota de esta atención', mensajeDeError(err, 'Recarga la página e intenta de nuevo.'))
+        setNotaFallo(true)
       })
     return () => { vigente = false }
   }, [isReady, historia?.id, cita?.id])
@@ -204,6 +247,11 @@ export default function AtencionCitaPage({ params }: Props) {
       const data = err?.response?.data ?? {}
       if (data.code === 'CONSENTIMIENTOS_FALTANTES') {
         toast.error('Consentimientos faltantes', 'La sesión tiene consentimientos vencidos o sin firmar. Fírmalos antes de completar.')
+      } else if (data.code === 'CAMPOS_OBLIGATORIOS' && Array.isArray(data.faltan)) {
+        // El tipo pudo cambiar mientras se atendía: el servidor dice qué falta.
+        setFaltan(data.faltan)
+        setVerFaltan(true)
+        queryClient.invalidateQueries({ queryKey: ['notas', notaId] })
       } else {
         toast.error('No se pudo completar la atención', mensajeDeError(err, 'Intenta de nuevo.'))
       }
@@ -236,7 +284,15 @@ export default function AtencionCitaPage({ params }: Props) {
     }
     try {
       const nota = await historiaClinicaApi.notas.get(notaId)
+      queryClient.setQueryData(['notas', notaId], nota)
+      const falta = camposFaltantes(nota)
+      if (falta.length > 0) {
+        setFaltan(falta)
+        setVerFaltan(true)
+        return
+      }
       const tieneContenido =
+        Object.keys(nota.respuestas ?? {}).length > 0 ||
         nota.motivo_consulta?.trim() ||
         nota.plan_manejo?.trim() ||
         (nota.examenes?.length ?? 0) > 0 ||
@@ -246,8 +302,10 @@ export default function AtencionCitaPage({ params }: Props) {
         (nota.otros_registros ?? 0) > 0
       // Si la clínica apagó todas las pestañas donde se escribe, no hay cómo
       // agregar contenido: antes la atención no se podía completar nunca.
-      const hayDondeDocumentar = ['motivo-consulta', 'plan-manejo', 'examenes', 'ordenes', 'fotos']
-        .some((tab) => tabsActivos[tab] ?? true) || tieneZonas
+      const dondeSeEscribe = ['motivo-consulta', 'plan-manejo', 'examenes', 'ordenes', 'fotos', 'zonas']
+      const hayDondeDocumentar = nota.secciones?.length
+        ? nota.secciones.some((sec) => !sec.archivada && (sec.clase === 'propia' || dondeSeEscribe.includes(sec.clave ?? '')))
+        : dondeSeEscribe.some((tab) => tabsActivos[tab] ?? true) || tieneZonas
       if (!tieneContenido && hayDondeDocumentar) {
         // Nota vacía → no se puede completar (salida: Descartar).
         setShowBloqueoVacio(true)
@@ -363,7 +421,10 @@ export default function AtencionCitaPage({ params }: Props) {
   // Registrada días después: el reloj de la atención no dice nada útil.
   const registradaDespues = minutosTranscurridos !== null && minutosTranscurridos > 12 * 60
 
-  if (loadingCita || (pacienteId && loadingPaciente) || cargandoVista) return <LoadingState rows={6} />
+  // La vista va con la plantilla (tipo de historia) de la nota: se espera la nota
+  // para no mostrar una vista y saltar a otra.
+  const esperandoVista = documentable && !completandoNota && !registradaDespues && !notaFallo && !notaEnCurso
+  if (loadingCita || (pacienteId && loadingPaciente) || esperandoVista) return <LoadingState rows={6} />
   if (!cita) {
     return (
       <div className="p-6">
@@ -529,9 +590,78 @@ export default function AtencionCitaPage({ params }: Props) {
     </Dialog>
   )
 
+  const totalNotas = notas?.length ?? 0
+  const totalFotos = notas?.reduce((acc, n) => acc + (n.fotos?.length ?? 0), 0) ?? 0
+
+  const mostrarDatosGenerales = tabsActivos['datos-generales'] ?? true
+
+  // Pestañas: las secciones del tipo de historia de la nota. Sin tipo (mientras
+  // carga), las que la clínica dejó activas, como antes.
+  const seccionesTipo = (notaEnCurso?.secciones ?? []).filter((sec) => !sec.archivada)
+  type Pestana = { value: string; label: string; icon: typeof MessageSquare; clave?: string; seccionId?: string }
+  const tabs: Pestana[] =
+    seccionesTipo.length > 0
+      ? seccionesTipo.flatMap((sec): Pestana[] => {
+        if (sec.clase === 'propia') {
+          return [{ value: `propia-${sec.id}`, label: sec.titulo, icon: PenLine, seccionId: sec.id }]
+        }
+        const base = sec.clave ? PESTANAS_SISTEMA[sec.clave] : undefined
+        return base ? [{ value: sec.clave!, label: sec.titulo || base.label, icon: base.icon, clave: sec.clave }] : []
+      })
+      : Object.entries(PESTANAS_SISTEMA)
+        .filter(([clave]) => (clave === 'zonas' ? tieneZonas : tabsActivos[clave] ?? true))
+        .map(([clave, base]) => ({ value: clave, label: base.label, icon: base.icon, clave }))
+  const tabValor = tabs.some((t) => t.value === tabActivo) ? tabActivo : tabs[0]?.value ?? 'motivo-consulta'
+  const otrosTipos = (tiposAtencion ?? []).filter((t) => t.activo)
+  const faltanIds = new Set(faltan.map((f) => f.campo_id))
+  const seccionesConFaltantes = [...new Map(faltan.map((f) => [f.seccion_id, f.seccion])).entries()]
+
+  function contenidoSistema(clave: string) {
+    switch (clave) {
+      case 'motivo-consulta':
+        return historia && <TabMotivoConsulta historia={historia} notas={notas ?? []} notaId={notaId ?? undefined} />
+      case 'antecedentes':
+        return <TabAntecedentes pacienteId={paciente!.id} modoAtencion />
+      case 'mediciones':
+        return pacienteId && <TabMediciones pacienteId={pacienteId} notaId={notaId ?? undefined} citaId={citaId} />
+      case 'examenes':
+        return historia && <TabExamenes historia={historia} notaId={notaId ?? undefined} />
+      case 'plan-manejo':
+        return historia && <TabPlanManejo historia={historia} notas={notas ?? []} notaId={notaId ?? undefined} />
+      case 'ordenes':
+        return historia && <TabOrdenesMedicas historia={historia} notaId={notaId ?? undefined} citaId={citaId} />
+      case 'fotos': {
+        if (!historia) return null
+        // Con ángulos (Frente, Perfil…), una casilla por ángulo arriba y la galería debajo.
+        const angulos = seccionesTipo.find((sec) => sec.clave === 'fotos')?.config?.angulos ?? []
+        return (
+          <div className="space-y-6">
+            {angulos.length > 0 && notaEnCurso && (
+              <FotosPorAngulo
+                notaId={notaEnCurso.id}
+                historiaId={historia.id}
+                angulos={angulos}
+                fotos={notaEnCurso.fotos ?? []}
+                editable={notaEnCurso.estado === 'borrador'}
+                onCambio={() => queryClient.invalidateQueries({ queryKey: ['notas', notaEnCurso.id] })}
+              />
+            )}
+            <TabFotos historia={historia} notas={notas ?? []} notaId={notaId ?? undefined} modoAtencion />
+          </div>
+        )
+      }
+      case 'insumos':
+        return notaId && <TabInsumos notaId={notaId} sedeId={cita?.sede} />
+      case 'zonas':
+        return notaId && <TabZonas notaId={notaId} />
+      default:
+        return null
+    }
+  }
+
   // Completar la nota pendiente o registrar una atención pasada se hace en la
   // vista completa: la sencilla es la sesión de hoy, con su reloj.
-  if (vista === 'sencilla' && !completandoNota && !registradaDespues) {
+  if (vista !== 'completa' && !completandoNota && !registradaDespues) {
     if (!historia) return <LoadingState rows={6} />
     return (
       <>
@@ -540,7 +670,14 @@ export default function AtencionCitaPage({ params }: Props) {
           historia={historia}
           notas={notas ?? []}
           notaId={notaId}
-          onAbrirCompleta={() => setVistaElegida('completa')}
+          notaEnCurso={notaEnCurso}
+          tipos={otrosTipos}
+          cambiarTipo={cambiarTipo}
+          cambiandoTipo={cambiandoTipo}
+          respuestas={respuestas}
+          contenidoSeccion={contenidoSistema}
+          modo={vista}
+          alergias={antecedentes?.personales?.alergicos ?? ''}
           onDescartar={() => setShowDescartar(true)}
           onTerminada={() => {
             queryClient.invalidateQueries({ queryKey: ['citas'] })
@@ -553,23 +690,6 @@ export default function AtencionCitaPage({ params }: Props) {
       </>
     )
   }
-
-  const totalNotas = notas?.length ?? 0
-  const totalFotos = notas?.reduce((acc, n) => acc + (n.fotos?.length ?? 0), 0) ?? 0
-
-  const mostrarDatosGenerales = tabsActivos['datos-generales'] ?? true
-
-  const tabs = [
-    { value: 'motivo-consulta',  label: 'Motivo de Consulta', icon: MessageSquare,  show: tabsActivos['motivo-consulta'] ?? true },
-    { value: 'antecedentes',     label: 'Antecedentes',       icon: ClipboardList,  show: tabsActivos.antecedentes ?? true },
-    { value: 'mediciones',       label: 'Seguimiento',        icon: Activity,       show: tabsActivos.mediciones ?? true },
-    { value: 'examenes',         label: 'Exámenes',           icon: FlaskConical,   show: tabsActivos.examenes ?? true },
-    { value: 'plan-manejo',      label: 'Plan de Manejo',     icon: ListChecks,     show: tabsActivos['plan-manejo'] ?? true },
-    { value: 'ordenes',          label: 'Órdenes Médicas',    icon: FileText,       show: tabsActivos.ordenes ?? true },
-    { value: 'fotos',            label: 'Fotos',              icon: Camera,         show: tabsActivos.fotos ?? true },
-    { value: 'insumos',          label: 'Insumos',            icon: Package,        show: tabsActivos.insumos ?? true },
-    { value: 'zonas',            label: 'Zonas',              icon: PersonStanding, show: tieneZonas },
-  ].filter((t) => t.show)
 
   return (
     <div className="flex flex-col flex-1 overflow-hidden">
@@ -608,19 +728,12 @@ export default function AtencionCitaPage({ params }: Props) {
             </span>
           )}
         </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <span className="text-xs text-muted-foreground">{formatTime(cita.fecha_inicio)}</span>
-          {!completandoNota && !registradaDespues && (<Button
-            size="sm"
-            variant="ghost"
-            className="text-muted-foreground"
-            onClick={() => setVistaElegida('sencilla')}
-            aria-label="Vista sencilla"
-            title="Vista sencilla"
-          >
-            <LayoutList className="h-4 w-4 xl:mr-1.5" />
-            <span className="hidden xl:inline">Vista sencilla</span>
-          </Button>)}
+        <div className="flex items-center gap-2 min-w-0">
+          {/* La plantilla: mismo lugar en las tres vistas. */}
+          {!completandoNota && (
+            <SelectorPlantilla nota={notaEnCurso} tipos={otrosTipos} onCambiar={cambiarTipo} cambiando={cambiandoTipo} />
+          )}
+          <span className="hidden text-xs text-muted-foreground 2xl:inline">{formatTime(cita.fecha_inicio)}</span>
           {/* La cita ya está completada: no hay nada que descartar. */}
           {!completandoNota && (
             <Button
@@ -676,7 +789,7 @@ export default function AtencionCitaPage({ params }: Props) {
         {/* Main — tabs */}
         <div className="flex-1 overflow-hidden flex flex-col min-w-0">
           <Tabs
-            value={tabActivo}
+            value={tabValor}
             onValueChange={setTabActivo}
             className={['flex flex-col flex-1 overflow-hidden', ATENCION_TAB_CARD_SCOPE].join(' ')}
           >
@@ -727,69 +840,27 @@ export default function AtencionCitaPage({ params }: Props) {
 
             {/* Datos Generales — se movió al botón "Datos generales" debajo
                 del nombre en el panel lateral (PanelPaciente); ya no es tab. */}
-
-            {/* Motivo de Consulta — en atención: textarea que guarda en nota */}
-            {(tabsActivos['motivo-consulta'] ?? true) && historia && (
-              <TabsContent value="motivo-consulta" className="flex-1 overflow-y-auto px-6 py-5 mt-0">
-                <TabMotivoConsulta historia={historia} notas={notas ?? []} notaId={notaId ?? undefined} />
-              </TabsContent>
-            )}
-
-            {/* Antecedentes — siempre persistente */}
-            {(tabsActivos.antecedentes ?? true) && (
-              <TabsContent value="antecedentes" className="flex-1 overflow-y-auto px-6 py-5 mt-0">
-                <TabAntecedentes pacienteId={paciente.id} modoAtencion />
-              </TabsContent>
-            )}
-
-            {/* Seguimiento — signos vitales + medidas corporales */}
-            {(tabsActivos.mediciones ?? true) && pacienteId && (
-              <TabsContent value="mediciones" className="flex-1 overflow-y-auto px-6 py-5 mt-0">
-                <TabMediciones pacienteId={pacienteId} notaId={notaId ?? undefined} citaId={citaId} />
-              </TabsContent>
-            )}
-
-            {/* Exámenes */}
-            {(tabsActivos.examenes ?? true) && historia && (
-              <TabsContent value="examenes" className="flex-1 overflow-y-auto px-6 py-5 mt-0">
-                <TabExamenes historia={historia} notaId={notaId ?? undefined} />
-              </TabsContent>
-            )}
-
-            {/* Plan de Manejo — en atención: textarea que guarda en nota */}
-            {(tabsActivos['plan-manejo'] ?? true) && historia && (
-              <TabsContent value="plan-manejo" className="flex-1 overflow-y-auto px-6 py-5 mt-0">
-                <TabPlanManejo historia={historia} notas={notas ?? []} notaId={notaId ?? undefined} />
-              </TabsContent>
-            )}
-
-            {/* Órdenes Médicas */}
-            {(tabsActivos.ordenes ?? true) && historia && (
-              <TabsContent value="ordenes" className="flex-1 overflow-y-auto px-6 py-5 mt-0">
-                <TabOrdenesMedicas historia={historia} notaId={notaId ?? undefined} citaId={citaId} />
-              </TabsContent>
-            )}
-
-            {/* Fotos */}
-            {(tabsActivos.fotos ?? true) && historia && (
-              <TabsContent value="fotos" className="flex-1 overflow-y-auto px-6 py-5 mt-0">
-                <TabFotos historia={historia} notas={notas ?? []} notaId={notaId ?? undefined} modoAtencion />
-              </TabsContent>
-            )}
-
-            {/* Insumos consumidos */}
-            {(tabsActivos.insumos ?? true) && notaId && (
-              <TabsContent value="insumos" className="flex-1 overflow-y-auto mt-0">
-                <TabInsumos notaId={notaId} sedeId={cita?.sede} />
-              </TabsContent>
-            )}
-
-            {/* Zonas tratadas */}
-            {tieneZonas && notaId && (
-              <TabsContent value="zonas" className="flex-1 overflow-y-auto mt-0">
-                <TabZonas notaId={notaId} />
-              </TabsContent>
-            )}
+            {tabs.map((t) => {
+              const sinMargen = t.clave === 'insumos' || t.clave === 'zonas'
+              const seccion = t.seccionId ? seccionesTipo.find((sec) => sec.id === t.seccionId) : undefined
+              return (
+                <TabsContent
+                  key={t.value}
+                  value={t.value}
+                  className={cn('flex-1 overflow-y-auto mt-0', !sinMargen && 'px-6 py-5')}
+                >
+                  {seccion ? (
+                    <SeccionPropia
+                      seccion={seccion}
+                      valores={respuestas.valores}
+                      onCambio={respuestas.setValor}
+                      estado={respuestas.estado}
+                      faltan={faltanIds}
+                    />
+                  ) : contenidoSistema(t.clave!)}
+                </TabsContent>
+              )
+            })}
 
           </Tabs>
         </div>
@@ -840,6 +911,40 @@ export default function AtencionCitaPage({ params }: Props) {
             >
               Completar sesión y atención
             </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog: faltan campos obligatorios del tipo de historia */}
+      <Dialog open={verFaltan} onOpenChange={setVerFaltan}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <AlertTriangle className="h-5 w-5 text-amber-500" />
+              Faltan campos obligatorios
+            </DialogTitle>
+            <DialogDescription className="pt-1">
+              Llena estos campos para {completandoNota ? 'cerrar la nota' : 'completar la atención'}:
+            </DialogDescription>
+          </DialogHeader>
+          <ul className="space-y-1 text-sm">
+            {faltan.map((f) => (
+              <li key={f.campo_id}>
+                <span className="font-medium">{f.campo}</span>
+                <span className="text-muted-foreground"> · {f.seccion}</span>
+              </li>
+            ))}
+          </ul>
+          <DialogFooter>
+            {seccionesConFaltantes.length > 0 && (
+              <Button onClick={() => {
+                // Se va a la primera sección con faltantes; los campos quedan marcados.
+                setTabActivo(`propia-${seccionesConFaltantes[0][0]}`)
+                setVerFaltan(false)
+              }}>
+                Ir a {seccionesConFaltantes[0][1]}
+              </Button>
+            )}
           </DialogFooter>
         </DialogContent>
       </Dialog>

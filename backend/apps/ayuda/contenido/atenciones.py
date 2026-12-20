@@ -257,8 +257,10 @@ asociada a esa cita.
 
 ## Las pestañas de la atención
 
-Cada clínica elige cuáles mostrar, en Configuración → Pantalla de atención. Las
-disponibles son:
+Las pestañas salen del **tipo de historia** de la atención (General,
+Cosmetología, Nutrición…), que se arma en Configuración → Tipos de historia. Si la
+clínica tiene varios, el tipo se elige a la izquierda de las pestañas. Además de
+sus secciones propias, un tipo puede llevar estas:
 
 - **Datos generales** del paciente.
 - **Motivo de consulta**: qué refiere el paciente hoy.

@@ -41,6 +41,7 @@ import { cn, formatTime, todayISO } from '@/lib/utils'
 import type { BusquedaPaciente, CreatePacienteRequest } from '@/types/pacientes'
 import { useSesionesDelItem } from './useSesionesDelItem'
 import { OrigenDuracionSesion } from './OrigenDuracionSesion'
+import { AvisoDisponibilidad } from '@/components/historia/Disponibilidad'
 
 type ModoCita = 'cotizacion' | 'servicio' | 'libre'
 
@@ -216,6 +217,10 @@ export function NuevaCitaModal({
   })
 
   const hasCotizaciones = (cotizacionesPaciente?.results.length ?? 0) > 0
+  // Lo que el paciente dijo en la valoración de esa venta (días y franjas).
+  const disponibilidadVenta = itemCotizacion
+    ? sesionesQueries.find((q) => q.data?.items.some((i) => i.item_id === itemCotizacion))?.data?.disponibilidad ?? null
+    : null
 
   // ── Sesiones del tratamiento (H30) ───────────────
   const { sesiones: sesionesPendientes, cargando: loadingTratamiento } = useSesionesDelItem({
@@ -616,6 +621,7 @@ export function NuevaCitaModal({
                 {itemCotizacionError && (
                   <p className="text-xs text-destructive">Selecciona un ítem de cotización</p>
                 )}
+                {disponibilidadVenta && <AvisoDisponibilidad disponibilidad={disponibilidadVenta} />}
               </div>
             )}
 

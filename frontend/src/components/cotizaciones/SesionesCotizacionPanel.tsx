@@ -19,6 +19,7 @@ import { toast } from '@/hooks/use-toast'
 import type { HistorialSesion, ItemSesiones, RitmoPaquete, TipoItemCotizacion } from '@/types/cotizaciones'
 import type { BusquedaPaciente } from '@/types/pacientes'
 import type { GrupoSesiones, SesionEjecutada } from '@/types/protocolos'
+import { AvisoDisponibilidad } from '@/components/historia/Disponibilidad'
 
 interface SesionesCotizacionPanelProps {
   cotizacionId: string
@@ -529,6 +530,7 @@ export function SesionesCotizacionPanel({ cotizacionId, pacienteId, sedeId }: Se
           </div>
         </CardHeader>
         <CardContent className="space-y-5">
+          {!terminada && <AvisoDisponibilidad disponibilidad={data.disponibilidad} />}
           {vistas.map(({ item, filas, porAgendar }) => {
             const proxima = porAgendar[0]
 

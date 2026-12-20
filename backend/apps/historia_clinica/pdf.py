@@ -8,6 +8,7 @@ import logging
 from datetime import date
 
 from dateutil.relativedelta import relativedelta
+from django.db.models import Q
 from django.template.loader import render_to_string
 from django.utils import timezone
 from weasyprint import HTML
@@ -21,7 +22,9 @@ from apps.historia_clinica.models import (
     NotaClinica,
     OrdenMedica,
     ResultadoExamen,
+    TipoHistoria,
 )
+from apps.historia_clinica import tipos_historia
 from apps.obesidad.models import MedicionAntropometrica
 
 logger = logging.getLogger(__name__)
@@ -306,15 +309,47 @@ def _build_examenes_sin_atencion(historia: HistoriaClinica) -> list[dict]:
     return [_examen_payload(ex) for ex in qs]
 
 
+def _valoracion_con_contenido(nota) -> bool:
+    """Una valoración que nadie llenó no se imprime."""
+    return bool(
+        (nota.motivo_consulta or "").strip() or (nota.plan_manejo or "").strip() or nota.respuestas
+        or nota.disponibilidad or nota.fotos.all()
+    )
+
+
 def _build_notas(historia: HistoriaClinica, include_fotos: bool) -> list[dict]:
+    # Las cerradas, y la valoración de cada venta (no se cierra: se llena al vender).
     notas_qs = (
         NotaClinica.objects
-        .filter(historia=historia, estado=NotaClinica.EstadoNota.COMPLETADA)
-        .select_related("cita", "cita__profesional", "cita__servicio", "firmada_por")
+        .filter(historia=historia)
+        .filter(Q(estado=NotaClinica.EstadoNota.COMPLETADA) | Q(cotizacion__isnull=False))
+        .select_related("cita", "cita__profesional", "cita__servicio", "firmada_por", "tipo_historia")
         .prefetch_related("fotos", "examenes", "examenes__archivos", "examenes__created_by", "ordenes", "ordenes__plantilla_origen", "anotaciones_zona", "anotaciones_zona__diagrama")
         .order_by("-created_at")
     )
 
+    # Etiquetas de todos los campos propios de la clínica, para las respuestas de un
+    # tipo que se cambió en borrador (se conservan y se imprimen).
+    otros_campos = {}
+    for secciones in TipoHistoria.objects.filter(clinica=historia.clinica).values_list("secciones", flat=True):
+        otros_campos.update(tipos_historia.campos_por_id(secciones))
+
+    # Con un solo tipo de atención y llamado "General" (la clínica no usa tipos), el
+    # PDF sale como siempre: "Atención", sin "· General".
+    varios_tipos = TipoHistoria.objects.filter(
+        clinica=historia.clinica, uso=TipoHistoria.Uso.ATENCION, activo=True,
+    ).count() > 1
+
+    def tipo_a_mostrar(nota):
+        nombre = nota.tipo_historia_nombre or (nota.tipo_historia.nombre if nota.tipo_historia_id else None)
+        if nota.cotizacion_id or varios_tipos or (nombre or "").strip().lower() != "general":
+            return nombre
+        return None
+
+    notas_qs = [
+        n for n in notas_qs
+        if n.estado == NotaClinica.EstadoNota.COMPLETADA or _valoracion_con_contenido(n)
+    ]
     result = []
     for i, nota in enumerate(notas_qs):
         profesional = None
@@ -414,6 +449,11 @@ def _build_notas(historia: HistoriaClinica, include_fotos: bool) -> list[dict]:
         result.append({
             "numero": len(notas_qs) - i,
             "es_evolucion": not nota.cita_id and not nota.cotizacion_id,
+            "es_valoracion": bool(nota.cotizacion_id),
+            # "Cosmetología", "Valoración comercial"…: la copia al cerrar, si no el tipo vigente.
+            "tipo": tipo_a_mostrar(nota),
+            "secciones_propias": tipos_historia.secciones_para_imprimir(nota, otros_campos),
+            "disponibilidad": tipos_historia.texto_disponibilidad(nota.disponibilidad) or None,
             "fecha": _fmt_datetime(nota.created_at),
             "profesional": profesional,
             "servicio": servicio,

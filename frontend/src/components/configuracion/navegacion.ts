@@ -160,8 +160,15 @@ export const CATEGORIAS: CategoriaConfig[] = [
       {
         href: '/configuracion/atencion',
         label: 'Pantalla del profesional',
-        description: 'Vista sencilla o completa al atender, y qué pestañas se muestran al atender y en la historia del paciente.',
+        description: 'Qué pestañas se muestran en la historia del paciente.',
         keywords: 'pestañas profesional atencion historia clinica nota consulta secciones modulos estetico vista sencilla completa tabla hoja paquete',
+        perm: PERM.CLINICAS_EDITAR,
+      },
+      {
+        href: '/configuracion/tipos-historia',
+        label: 'Tipos de historia',
+        description: 'Las secciones y campos que se llenan al atender según la disciplina, y la valoración de la cotización.',
+        keywords: 'tipos historia clinica medica cosmetologia nutricion valoracion comercial secciones campos obligatorios formulario pestañas plantilla disciplina',
         perm: PERM.CLINICAS_EDITAR,
       },
       {

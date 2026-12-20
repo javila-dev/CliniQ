@@ -1364,7 +1364,7 @@ async function handleCrearPaciente(data: CreatePacienteRequest) {
             {cotizacion?.estado === 'aceptada' && puedeDatosClinicos && (
               <Button variant="outline" size="sm" onClick={() => setDatosClinicosOpen(true)}>
                 <ClipboardList className="h-3.5 w-3.5 mr-1.5" />
-                Datos clínicos
+                Valoración
               </Button>
             )}
             {cotizacion?.estado === 'aceptada' && canVerCobros && (
@@ -2354,11 +2354,10 @@ async function handleCrearPaciente(data: CreatePacienteRequest) {
         <div className="pb-8" />
       </div>
 
-      {/* ── Modal datos clínicos (mini-atención sin cita) ─────────────────── */}
+      {/* ── Modal de la valoración (mini-atención sin cita) ─────────────────── */}
       {cotizacion && (
         <DatosClinicosCotizacionModal
-          cotizacionId={cotizacion.id}
-          pacienteId={cotizacion.paciente}
+          cotizacion={cotizacion}
           open={datosClinicosOpen}
           onOpenChange={setDatosClinicosOpen}
         />

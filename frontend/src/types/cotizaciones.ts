@@ -1,4 +1,5 @@
 import type { Consentimiento } from './consentimientos'
+import type { DisponibilidadPaciente } from './historia'
 
 export type EstadoCotizacion = 'borrador' | 'aceptada' | 'vencida' | 'descartada'
 // Estado que ve la clínica: "vencida" se deriva en el backend de la vigencia;
@@ -111,6 +112,8 @@ export interface SesionesCotizacion {
   paciente_nombre: string
   /** Venta terminada: no se agendan más sesiones. */
   terminada?: boolean
+  /** Lo que el paciente dijo en la valoración; se muestra al agendar. */
+  disponibilidad?: DisponibilidadPaciente | null
   items: ItemSesiones[]
 }
 

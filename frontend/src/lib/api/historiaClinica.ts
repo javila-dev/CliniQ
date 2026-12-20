@@ -18,6 +18,13 @@ import type {
   OpcionesZonas,
   ZonasVisita,
   ConsumoInsumo,
+  TipoHistoria,
+  TipoHistoriaGuardar,
+  PlantillaTipoHistoria,
+  CatalogoTiposHistoria,
+  UsoTipoHistoria,
+  ValorRespuesta,
+  DisponibilidadPaciente,
 } from '@/types/historia'
 import type { Paginated } from '@/types/common'
 
@@ -76,6 +83,35 @@ export const historiaClinicaApi = {
     },
   },
 
+  tiposHistoria: {
+    list: async (params?: { uso?: UsoTipoHistoria; inactivos?: boolean }): Promise<TipoHistoria[]> => {
+      const res = await apiClient.get<TipoHistoria[]>('/historia-clinica/tipos-historia/', {
+        params: { uso: params?.uso, inactivos: params?.inactivos ? 1 : undefined },
+      })
+      return res.data
+    },
+    create: async (data: TipoHistoriaGuardar & { uso: UsoTipoHistoria }): Promise<TipoHistoria> => {
+      const res = await apiClient.post<TipoHistoria>('/historia-clinica/tipos-historia/', data)
+      return res.data
+    },
+    update: async (id: string, data: Partial<TipoHistoriaGuardar & { activo: boolean }>): Promise<TipoHistoria> => {
+      const res = await apiClient.patch<TipoHistoria>(`/historia-clinica/tipos-historia/${id}/`, data)
+      return res.data
+    },
+    plantillas: async (): Promise<PlantillaTipoHistoria[]> => {
+      const res = await apiClient.get<PlantillaTipoHistoria[]>('/historia-clinica/tipos-historia/plantillas/')
+      return res.data
+    },
+    desdePlantilla: async (plantilla: string, nombre?: string): Promise<TipoHistoria> => {
+      const res = await apiClient.post<TipoHistoria>('/historia-clinica/tipos-historia/desde_plantilla/', { plantilla, nombre })
+      return res.data
+    },
+    catalogo: async (): Promise<CatalogoTiposHistoria> => {
+      const res = await apiClient.get<CatalogoTiposHistoria>('/historia-clinica/tipos-historia/catalogo/')
+      return res.data
+    },
+  },
+
   notas: {
     list: async (): Promise<Paginated<NotaClinica>> => {
       const res = await apiClient.get<Paginated<NotaClinica>>('/historia-clinica/notas/')
@@ -100,10 +136,17 @@ export const historiaClinicaApi = {
       const res = await apiClient.get<NotaClinica>(`/historia-clinica/notas/${id}/`)
       return res.data
     },
-    // H26: auto-save parcial de campos de la nota
+    // H26: auto-save parcial de campos de la nota. `respuestas` se mezcla con lo
+    // guardado (null borra un campo); `tipo_historia` cambia el tipo del borrador.
     patch: async (
       id: string,
-      data: Partial<Pick<NotaClinica, 'motivo_consulta' | 'plan_manejo'>>,
+      data: Partial<{
+        motivo_consulta: string | null
+        plan_manejo: string | null
+        tipo_historia: string
+        respuestas: Record<string, ValorRespuesta | null>
+        disponibilidad: DisponibilidadPaciente | null
+      }>,
     ): Promise<NotaClinica> => {
       const res = await apiClient.patch<NotaClinica>(`/historia-clinica/notas/${id}/`, data)
       return res.data

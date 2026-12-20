@@ -11,6 +11,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { historiaClinicaApi } from '@/lib/api/historiaClinica'
+import { cotizacionesApi } from '@/lib/api/cotizaciones'
 import { useToast } from '@/hooks/use-toast'
 import { formatDate } from '@/lib/utils'
 import { useAuthStore } from '@/store/authStore'
@@ -51,6 +52,9 @@ interface FormValues {
 interface TabAntecedentesProps {
   pacienteId: string
   modoAtencion?: boolean
+  /** Desde la valoración de una cotización: lee y guarda por la cotización, sin
+   *  pedir los permisos de antecedentes (basta con gestionar la cotización). */
+  cotizacionId?: string
 }
 
 const EMPTY_FORM: FormValues = {
@@ -114,18 +118,18 @@ function toUpdatePayload(form: FormValues): AntecedentePacienteUpdate {
 type SubTabPersonal = 'patologicos' | 'farmacologicos' | 'quirurgicos' | 'traumaticos' | 'alergicos'
 
 // ─── Componente principal ────────────────────────────────────────────────────
-export function TabAntecedentes({ pacienteId, modoAtencion = false }: TabAntecedentesProps) {
+export function TabAntecedentes({ pacienteId, modoAtencion = false, cotizacionId }: TabAntecedentesProps) {
   const queryClient = useQueryClient()
   const { toast } = useToast()
   const { user } = useAuthStore()
   const populated = useRef(false)
 
-  const puedeEditar = hasPermission(user, PERM.PACIENTES_ANTECEDENTES_EDITAR)
+  const puedeEditar = Boolean(cotizacionId) || hasPermission(user, PERM.PACIENTES_ANTECEDENTES_EDITAR)
   const puedeVer = puedeEditar || hasPermission(user, PERM.PACIENTES_ANTECEDENTES_VER)
 
   const { data: antecedentes, isLoading: loadingAntecedentes, isError: errorAntecedentes, error: errorAnt } = useQuery({
     queryKey: ['antecedentes', pacienteId],
-    queryFn: () => historiaClinicaApi.antecedentes.get(pacienteId),
+    queryFn: () => (cotizacionId ? cotizacionesApi.antecedentes.get(cotizacionId) : historiaClinicaApi.antecedentes.get(pacienteId)),
     enabled: Boolean(pacienteId) && puedeVer,
     staleTime: 30_000,
     retry: (count, err: any) => err?.response?.status !== 403 && count < 2,
@@ -146,7 +150,9 @@ export function TabAntecedentes({ pacienteId, modoAtencion = false }: TabAnteced
   }, [antecedentes, reset])
 
   const { mutate, isPending } = useMutation({
-    mutationFn: (data: FormValues) => historiaClinicaApi.antecedentes.upsert(pacienteId, toUpdatePayload(data)),
+    mutationFn: (data: FormValues) => (cotizacionId
+      ? cotizacionesApi.antecedentes.upsert(cotizacionId, toUpdatePayload(data))
+      : historiaClinicaApi.antecedentes.upsert(pacienteId, toUpdatePayload(data))),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['antecedentes', pacienteId] })
       populated.current = false

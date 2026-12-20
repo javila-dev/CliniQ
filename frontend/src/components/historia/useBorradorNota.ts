@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { historiaClinicaApi } from '@/lib/api/historiaClinica'
 import { toast } from '@/hooks/use-toast'
 import { mensajeDeError } from '@/lib/errores'
-import type { NotaClinica } from '@/types/historia'
+import type { NotaClinica, ValorRespuesta } from '@/types/historia'
 
 type Campo = 'motivo_consulta' | 'plan_manejo'
 export type EstadoBorrador = 'sin-cambios' | 'pendiente' | 'guardando' | 'guardado' | 'error'
@@ -42,7 +42,103 @@ export async function guardarBorradoresDeNota(notaId: string): Promise<void> {
   const enCurso = [...EN_VUELO.entries()].filter(([c]) => c.startsWith(prefijo)).map(([, p]) => p)
   await Promise.allSettled(enCurso)
   const pendientes = [...BORRADORES.entries()].filter(([c]) => c.startsWith(prefijo))
-  await Promise.all(pendientes.map(([c, valor]) => enviar(notaId, c.slice(prefijo.length) as Campo, valor)))
+  await Promise.all([
+    ...pendientes.map(([c, valor]) => enviar(notaId, c.slice(prefijo.length) as Campo, valor)),
+    enviarRespuestas(notaId),
+  ])
+}
+
+// ── Respuestas de las secciones propias ───────────────────────────────────
+// Lo cambiado y aún no enviado, por nota: {campo_id: valor}; null borra el campo.
+// Se envía junto, y el servidor lo mezcla con lo guardado.
+const RESPUESTAS_PENDIENTES = new Map<string, Record<string, ValorRespuesta | null>>()
+const AL_GUARDAR_RESPUESTAS = new Map<string, Set<(nota: NotaClinica) => void>>()
+
+function enviarRespuestas(notaId: string): Promise<void> {
+  const pendientes = RESPUESTAS_PENDIENTES.get(notaId)
+  if (!pendientes || Object.keys(pendientes).length === 0) return Promise.resolve()
+  RESPUESTAS_PENDIENTES.delete(notaId)
+  const clave = `${notaId}:respuestas`
+  const envio = historiaClinicaApi.notas.patch(notaId, { respuestas: pendientes })
+    .then((nota) => { AL_GUARDAR_RESPUESTAS.get(notaId)?.forEach((avisar) => avisar(nota)) })
+    .catch((err) => {
+      // Lo que no se envió vuelve a quedar pendiente, sin pisar lo cambiado después.
+      RESPUESTAS_PENDIENTES.set(notaId, { ...pendientes, ...(RESPUESTAS_PENDIENTES.get(notaId) ?? {}) })
+      throw err
+    })
+  EN_VUELO.set(clave, envio)
+  return envio.finally(() => { if (EN_VUELO.get(clave) === envio) EN_VUELO.delete(clave) })
+}
+
+function vacio(valor: ValorRespuesta | null | undefined) {
+  return valor === null || valor === undefined || valor === '' || (Array.isArray(valor) && valor.length === 0)
+}
+
+/**
+ * Valores de las secciones propias de la nota, con autoguardado. Cada cambio se
+ * guarda tras un momento sin escribir, y lo pendiente al salir de la pestaña.
+ */
+export function useRespuestasNota(nota: NotaClinica | undefined) {
+  const queryClient = useQueryClient()
+  const notaId = nota?.id
+  const [locales, setLocales] = useState<Record<string, ValorRespuesta | null>>(
+    () => (notaId && RESPUESTAS_PENDIENTES.get(notaId)) || {},
+  )
+  const [estado, setEstado] = useState<EstadoBorrador>('sin-cambios')
+  const [version, setVersion] = useState(0)
+
+  useEffect(() => {
+    if (!notaId) return
+    const alGuardar = (guardada: NotaClinica) => {
+      queryClient.setQueryData<NotaClinica>(['notas', notaId], (n) => (n ? { ...n, respuestas: guardada.respuestas } : n))
+      if (!RESPUESTAS_PENDIENTES.has(notaId)) setEstado('guardado')
+    }
+    const avisos = AL_GUARDAR_RESPUESTAS.get(notaId) ?? new Set()
+    avisos.add(alGuardar)
+    AL_GUARDAR_RESPUESTAS.set(notaId, avisos)
+    return () => { avisos.delete(alGuardar) }
+  }, [notaId, queryClient])
+
+  const guardar = useCallback(async () => {
+    if (!notaId) return
+    setEstado('guardando')
+    try {
+      await enviarRespuestas(notaId)
+      if (!RESPUESTAS_PENDIENTES.has(notaId)) setEstado('guardado')
+    } catch (err) {
+      setEstado('error')
+      toast.error('No se guardó lo escrito', mensajeDeError(err, 'Revisa tu conexión y vuelve a intentar.'))
+    }
+  }, [notaId])
+
+  // Autoguardado tras dejar de escribir.
+  useEffect(() => {
+    if (!notaId || version === 0) return
+    const t = setTimeout(guardar, ESPERA_AUTOGUARDADO_MS)
+    return () => clearTimeout(t)
+  }, [notaId, version, guardar])
+
+  // Al salir de la pestaña, guardar lo pendiente.
+  useEffect(() => () => {
+    if (notaId) enviarRespuestas(notaId).catch(() => { /* queda pendiente y se reintenta */ })
+  }, [notaId])
+
+  const valores: Record<string, ValorRespuesta> = { ...(nota?.respuestas ?? {}) }
+  for (const [id, valor] of Object.entries(locales)) {
+    if (vacio(valor)) delete valores[id]
+    else valores[id] = valor as ValorRespuesta
+  }
+
+  const setValor = (campoId: string, valor: ValorRespuesta | null) => {
+    if (!notaId) return
+    const limpio = vacio(valor) ? null : valor
+    setLocales((prev) => ({ ...prev, [campoId]: limpio }))
+    RESPUESTAS_PENDIENTES.set(notaId, { ...(RESPUESTAS_PENDIENTES.get(notaId) ?? {}), [campoId]: limpio })
+    setEstado('pendiente')
+    setVersion((v) => v + 1)
+  }
+
+  return { valores, setValor, estado, guardarAhora: guardar }
 }
 
 /**

@@ -138,7 +138,7 @@ class CotizacionViewSet(ModelViewSet):
         # Datos clínicos de la venta: quien cotiza o quien atiende (el check
         # "atiende pacientes" da historia.notas.crear). Las notas y fotos de la
         # cotización ya aceptan a los dos; sin esto el botón abría un 403.
-        if self.action == "nota_clinica":
+        if self.action in {"nota_clinica", "antecedentes"}:
             return [RequireAnyPermission("cotizaciones.gestionar", "historia.notas.crear")()]
         # Terminar una venta que el paciente deja a medias tiene permiso propio.
         if self.action in {"terminacion", "terminar", "reanudar"}:
@@ -790,13 +790,37 @@ class CotizacionViewSet(ModelViewSet):
         from apps.historia_clinica.models import HistoriaClinica, NotaClinica
         from apps.historia_clinica.serializers import NotaClinicaSerializer
 
+        from apps.historia_clinica.views import asignar_tipo_si_falta
+
         cotizacion = self.get_object()
         nota = NotaClinica.objects.filter(cotizacion=cotizacion).first()
         if nota is None:
             historia = HistoriaClinica.del_paciente(cotizacion.paciente)
             nota = NotaClinica.objects.create(historia=historia, cotizacion=cotizacion)
+        # El tipo de valoración de la clínica (docs/plan-tipos-de-historia.md).
+        asignar_tipo_si_falta(nota)
         serializer = NotaClinicaSerializer(nota, context={"request": request})
         return Response(serializer.data, status=status.HTTP_200_OK)
+
+    @action(detail=True, methods=["get", "patch"], url_path="antecedentes")
+    def antecedentes(self, request, pk=None):
+        """Antecedentes del paciente desde la valoración de la cotización: quien
+        cotiza los llena aunque su rol no tenga los permisos de antecedentes, igual
+        que la nota de la valoración. Mismo formato que /pacientes/{id}/antecedentes/."""
+        from apps.pacientes.models import AntecedentePaciente
+        from apps.pacientes.serializers import AntecedentePacienteSerializer
+
+        paciente = self.get_object().paciente
+        instance = AntecedentePaciente.objects.filter(paciente=paciente).first()
+        if request.method == "GET":
+            if instance is None:
+                return Response({"error": "Sin antecedentes registrados", "code": "NOT_FOUND"}, status=status.HTTP_404_NOT_FOUND)
+            return Response(AntecedentePacienteSerializer(instance).data, status=status.HTTP_200_OK)
+        serializer = AntecedentePacienteSerializer(instance, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        antecedentes = serializer.save(paciente=paciente) if instance is None else serializer.save()
+        registrar_accion(request, "paciente.antecedentes.editar", paciente, {"cotizacion_id": str(pk)})
+        return Response(AntecedentePacienteSerializer(antecedentes).data, status=status.HTTP_200_OK)
 
     @action(detail=True, methods=["get"], url_path="pdf")
     def pdf(self, request, pk=None):
@@ -814,6 +838,20 @@ class CotizacionViewSet(ModelViewSet):
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         response["Content-Disposition"] = f'attachment; filename="consolidado-asistencia-{cotizacion.id}.pdf"'
         return response
+
+    @staticmethod
+    def _disponibilidad_de(cotizacion):
+        """Días, franjas y nota de la valoración de la venta, o None si no se llenó."""
+        from apps.historia_clinica.models import NotaClinica
+
+        valor = (
+            NotaClinica.objects.filter(cotizacion=cotizacion)
+            .values_list("disponibilidad", flat=True)
+            .first()
+        )
+        if not valor or not (valor.get("dias") or valor.get("franjas") or (valor.get("nota") or "").strip()):
+            return None
+        return valor
 
     @staticmethod
     def _validar_enviable(cotizacion):
@@ -1004,6 +1042,8 @@ class CotizacionViewSet(ModelViewSet):
             "paciente_nombre": cotizacion.paciente.nombre_completo,
             # Venta terminada: lo que quedaba ya no se agenda (Nueva cita no la ofrece).
             "terminada": cotizacion.terminada_en is not None,
+            # Lo que el paciente dijo en la valoración: se muestra al agendar.
+            "disponibilidad": self._disponibilidad_de(cotizacion),
             "items": [],
         }
         # Ritmo de cada paquete (cuándo debería ser la siguiente sesión).
